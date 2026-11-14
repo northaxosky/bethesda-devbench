@@ -1,5 +1,6 @@
 #include "InputBackend.h"
 
+#include "GameClock.h"
 #include "GameState.h"
 #include "MainThread.h"
 #include "game/fallout4/FrameTasks.h"
@@ -7,7 +8,6 @@
 #include "game/fallout4/input/MousePointer.h"
 
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 
 namespace dvb::fallout4
@@ -40,27 +40,16 @@ namespace dvb::fallout4
 		// Both run on the main thread only: dispatch tasks and the frame task.
 		tools::input::HeldButtonRepeats g_repeats;
 		std::shared_ptr<void>           g_repeatTask;
+		std::function<float()>          g_timeScale;
 
-		double WallNowMs()
-		{
-			return std::chrono::duration<double, std::milli>(
-					   std::chrono::steady_clock::now().time_since_epoch())
-			    .count();
-		}
-
-		// Keyboard poll ID 2268454 / RVA 0x1674FE0 compares the 256-byte current
-		// state at BSInputDevice+0x70 with the previous state at +0x170. Its helper
-		// (ID 2268476 / RVA 0x1675FE0) emits value 1/0 and accumulated held seconds.
-		// Read that byte only; never overwrite hardware state to manufacture input.
+		// Poll ID 2268454 diffs the key bytes at +0x70; read only, never fake them.
 		bool PhysicalKeyDown(const RE::BSInputDevice* a_device, std::uint16_t a_scancode)
 		{
 			return *(reinterpret_cast<const std::uint8_t*>(a_device) +
 					   kKeyboardCurrentStateOffset + a_scancode) != 0;
 		}
 
-		// AddButtonEvent has no return value. Its proven success acknowledgement is
-		// the append routine's wrapping 32-bit generation increment. A full pool with
-		// no recyclable queued ButtonEvent returns without changing the generation.
+		// AddButtonEvent returns nothing; only the generation bump proves success.
 		enum class Append
 		{
 			kAppended,
@@ -100,10 +89,7 @@ namespace dvb::fallout4
 			                 nullptr;
 		}
 
-		// Movement and other hold handlers act on the events of the current
-		// frame only, as a held physical key sends one per poll. The engine
-		// delivers whatever was queued since its last input pass, so queuing
-		// from a frame task reaches the next pass in order.
+		// Hold handlers read only this frame's events, so repeat them each frame.
 		bool RepeatHeldButtons()
 		{
 			if (g_repeats.Empty())
@@ -115,7 +101,7 @@ namespace dvb::fallout4
 			if (!queue || !IsSupportedRuntime())
 				return true;
 			for (const auto& repeat :
-				g_repeats.Due(WallNowMs(), game::CurrentFrame(), RE::BSTimer::QGlobalTimeMultiplier()))
+				g_repeats.Due(WallNowMs(), game::CurrentFrame(), g_timeScale ? g_timeScale() : 1.0F))
 			{
 				const auto button = tools::input::EngineButtonOf(repeat.code);
 				const auto device = DeviceFor(button.device);
@@ -312,8 +298,9 @@ namespace dvb::fallout4
 		}
 	}
 
-	tools::input::InputBackend MakeInputBackend()
+	tools::input::InputBackend MakeInputBackend(std::function<float()> a_timeScale)
 	{
+		g_timeScale = std::move(a_timeScale);
 		return tools::input::InputBackend{
 			.injection = "Fallout4.BSInputEventQueue",
 			.available = true,

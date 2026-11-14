@@ -1,10 +1,9 @@
 #include "tools/recording/ReplayDriver.h"
 
+#include "GameClock.h"
 #include "GameState.h"
 
 #include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <mutex>
 #include <optional>
 
@@ -14,13 +13,6 @@ namespace dvb::tools::recording
 	{
 		// A larger wall gap is a hitch or loading screen, not play.
 		constexpr double kMaxFrameDeltaMs = 250.0;
-
-		double WallNowMs()
-		{
-			return std::chrono::duration<double, std::milli>(
-					   std::chrono::steady_clock::now().time_since_epoch())
-			    .count();
-		}
 	}
 
 	struct ReplaySession::State
@@ -79,11 +71,7 @@ namespace dvb::tools::recording
 			if (!(delta > 0.0))
 				return 0.0;
 			delta = std::min(delta, kMaxFrameDeltaMs);
-			double multiplier = backend.timeScale ? static_cast<double>(backend.timeScale()) : 1.0;
-			// A broken multiplier freezes the clock rather than corrupting it.
-			if (!std::isfinite(multiplier) || multiplier < 0.0)
-				multiplier = 0.0;
-			return delta * multiplier;
+			return delta * SanitizedTimeScale(backend.timeScale ? backend.timeScale() : 1.0F);
 		}
 
 		bool Advance(double a_wallMs, int a_frame)
@@ -138,7 +126,7 @@ namespace dvb::tools::recording
 			return false;
 		}
 
-		void HoldUntil(double a_clockMs)
+		void HoldUntil(double a_clockMs, std::optional<double> a_atMs)
 		{
 			std::lock_guard lock(mutex);
 			if (a_clockMs > holdMs)
@@ -146,6 +134,9 @@ namespace dvb::tools::recording
 				holdMs = a_clockMs;
 				holdApplied = false;
 			}
+			// The load's time passed with the player gone; start at the step.
+			if (suspended && a_atMs)
+				clockMs = std::min(*a_atMs, holdMs);
 			resuming = resuming || suspended;
 			suspended = false;
 		}
@@ -185,9 +176,9 @@ namespace dvb::tools::recording
 		return state_->Advance(a_wallMs, a_frame);
 	}
 
-	void ReplaySession::HoldUntil(double a_clockMs)
+	void ReplaySession::HoldUntil(double a_clockMs, std::optional<double> a_atMs)
 	{
-		state_->HoldUntil(a_clockMs);
+		state_->HoldUntil(a_clockMs, a_atMs);
 	}
 
 	bool ReplaySession::Held() const

@@ -185,7 +185,7 @@ TEST_CASE("losing the world while held waits for the next pose step")
 		CHECK(frames.Tick());
 	CHECK(engine.poses.size() == written);
 
-	session->HoldUntil(200.0);
+	session->HoldUntil(200.0, 200.0);
 	frames.RunUntilHeld();
 	CHECK(session->Snapshot().at("clockMs") == 200.0);
 	CHECK(engine.poses.size() > written);
@@ -204,19 +204,17 @@ TEST_CASE("a planned load between poses is waited out, not an interruption")
 	// The load drops the world; the next pose step arrives while it is still gone.
 	engine.next = PoseApply::kNotReady;
 	CHECK(frames.Tick());
-	session->HoldUntil(200.0);
+	session->HoldUntil(200.0, 200.0);
 	for (int i = 0; i < 40; ++i)
 		CHECK(frames.Tick(100.0));
 	CHECK(session->Status() == ReplayStatus::kRunning);
-	CHECK(session->Snapshot().at("clockMs") == 150.0);
 
-	// The old pose lands first in the new world, then the clock moves on.
+	// The first pose in the new world is the resuming step's own keyframe.
 	engine.next = PoseApply::kApplied;
 	CHECK(frames.Tick());
-	CHECK(engine.poses.back().x == 50.0);
-	CHECK(session->Snapshot().at("clockMs") == 150.0);
-	frames.RunUntilHeld();
+	CHECK(engine.poses.back().x == 100.0);
 	CHECK(session->Snapshot().at("clockMs") == 200.0);
+	frames.RunUntilHeld();
 	CHECK(session->Status() == ReplayStatus::kFinished);
 }
 

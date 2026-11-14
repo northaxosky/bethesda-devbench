@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace dvb::tools::recording
 {
@@ -53,8 +54,8 @@ namespace dvb::tools::recording
 		// One frame at wall time a_wallMs; false once the hook is not needed.
 		bool Advance(double a_wallMs, int a_frame);
 
-		// Lets the clock run up to a_clockMs; never lowers the hold time.
-		void HoldUntil(double a_clockMs);
+		// Runs the clock to a_clockMs; after a load it restarts at a_atMs.
+		void HoldUntil(double a_clockMs, std::optional<double> a_atMs = std::nullopt);
 
 		// True once the clock sits at the hold time with that pose written.
 		[[nodiscard]] bool         Held() const;

@@ -675,7 +675,7 @@ namespace dvb::tools::scenario
 			return step;
 		}
 
-		// A pose sits at its atMs, else after the waits before it; it holds for its wait.
+		// A pose sits at its atMs, else after prior waits; it holds for its wait.
 		void PlacePoseCues(Plan& a_plan)
 		{
 			std::int64_t clockMs = 0;
@@ -1654,7 +1654,9 @@ namespace dvb::tools::scenario
 				return outcome;
 			}
 
-			session->HoldUntil(static_cast<double>(a_step.holdUntilMs));
+			session->HoldUntil(
+				static_cast<double>(a_step.holdUntilMs),
+				a_step.atMs ? std::optional(static_cast<double>(*a_step.atMs)) : std::nullopt);
 			const auto started = Clock::now();
 			const auto stop = PollPoseSession(
 				a_record, a_runDeadline, Clock::time_point::max(), [&] {

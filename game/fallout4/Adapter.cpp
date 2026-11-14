@@ -21,7 +21,8 @@ namespace dvb::fallout4
 	{
 		auto profile = Fallout4Profile();
 		auto inspect = MakeInspectBackend();
-		auto input = MakeInputBackend();
+		const std::function<float()> timeScale = [] { return RE::BSTimer::QGlobalTimeMultiplier(); };
+		auto input = MakeInputBackend(timeScale);
 		input.gameName = profile.displayName;
 		input.extenderName = profile.extenderName;
 		auto menu = MakeMenuBackend();
@@ -69,7 +70,7 @@ namespace dvb::fallout4
 				       state.postLoadSucceeded != false;
 			},
 			.openMenus = [] { return Lifecycle::GetSnapshot().openMenus; },
-			.timeScale = [] { return RE::BSTimer::QGlobalTimeMultiplier(); },
+			.timeScale = timeScale,
 			.onStarted =
 				[](ToolRegistry&, EventBus&, const Config& a_config) {
 					WindowFocus::Configure(a_config);

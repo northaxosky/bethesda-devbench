@@ -1,5 +1,7 @@
 #include "KeyboardInputState.h"
 
+#include "GameClock.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -270,8 +272,7 @@ namespace dvb::tools::input
 	std::vector<HeldButtonRepeats::Repeat> HeldButtonRepeats::Due(
 		double a_wallMs, int a_frame, float a_timeScale)
 	{
-		// A broken multiplier freezes the held time rather than corrupting it.
-		const double scale = std::isfinite(a_timeScale) && a_timeScale > 0.0F ? a_timeScale : 0.0;
+		const double scale = SanitizedTimeScale(a_timeScale);
 		std::vector<Repeat> due;
 		for (auto& held : m_held)
 		{
