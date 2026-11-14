@@ -72,7 +72,9 @@ namespace dvb::tools
 				return json{ { "extensions", std::move(extensions) } };
 			}
 			if (const auto extension = ToolExtensions::Find("inspect", kind))
-				return extension->handler(ExtensionArgs(a_args, a_context), a_context);
+				return inspection::WithSource(
+					extension->handler(ExtensionArgs(a_args, a_context), a_context),
+					inspection::ProviderSource(extension->descriptor));
 
 			throw ToolError(400,
 				std::format(
@@ -132,7 +134,10 @@ namespace dvb::tools
 			"forms (optional model filter: base-object mesh path substring); lights reads the renderer's "
 			"light lists (scope=scene, nearest the player first; radius and limit apply) or the NiLights under a "
 			"reference's 3D (scope=ref, default the player, or formId/selected); registrants reports the existing HostApi consumer/registration ledger. extensions lists "
-			"consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions.";
+			"consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions, and their "
+			"replies carry the 'source' the extension declares (default 'extension'). draws, the "
+			"per-frame draw statistics (reset:true starts a new counting window), is provided by a "
+			"renderer plugin that registers it.";
 		descriptor.inputSchema = json{
 			{ "type", "object" },
 			{ "additionalProperties", true },  // extension kinds take their own arguments
@@ -144,6 +149,7 @@ namespace dvb::tools
 								{ "model", json{ { "type", "string" }, { "description", "refs enumeration: keep refs whose base object's mesh path contains this substring (case-insensitive); matches statics and furniture, not actors" } } },
 								{ "formType", json{ { "type", "string" }, { "description", "inventory/refs: case-insensitive record type code or friendly alias" } } },
 								{ "radius", json{ { "type", "number" }, { "minimum", 0 }, { "description", "refs/lights-scene radius from the player; 0 scans the loaded grid or applies no limit" } } },
+								{ "reset", json{ { "type", "boolean" }, { "description", "draws: begin a new counting window after this reading" } } },
 								{ "limit", json{ { "type", "integer" }, { "minimum", 0 }, { "maximum", inspection::kMaxListLimit }, { "default", inspection::kDefaultListLimit } } },
 							} },
 		};

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Json.h"
+
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -60,4 +62,11 @@ namespace dvb::tools::inspection
 
 	// Nearest first, unknown last; ties by name then position for a stable limit.
 	void OrderScene(std::vector<SceneEntry>& a_entries);
+
+	// A provider's declared non-empty "source" string, else "extension".
+	std::string ProviderSource(const json& a_descriptor);
+
+	// The reading with "source" set over any of its own; a non-object is kept
+	// under "reading".
+	json WithSource(json a_reading, std::string_view a_source);
 }

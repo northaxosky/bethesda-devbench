@@ -131,6 +131,24 @@ TEST_CASE("inspect extension discovery and dispatch reuse ToolExtensions")
 	CHECK(call.ok);
 	CHECK(call.value.at("extension") == true);
 	CHECK(call.value.at("echo") == 42);
+	CHECK(call.value.at("source") == "extension");
+}
+
+TEST_CASE("an extension reply carries the declared source and receives reset unchanged")
+{
+	dvb::ToolExtensions::Register(
+		"inspect", "draws", json{ { "source", "communityShaders" } },
+		[](const json& a_args, const ToolContext&) {
+			return json{ { "reset", a_args.at("reset") }, { "source", "own" } };
+		});
+
+	ToolRegistry registry;
+	dvb::tools::RegisterInspectTool(registry, {});
+	const auto call = registry.Invoke(
+		"inspect", json{ { "kind", "draws" }, { "reset", true } }, ToolContext{});
+	CHECK(call.ok);
+	CHECK(call.value.at("reset") == true);
+	CHECK(call.value.at("source") == "communityShaders");
 }
 
 TEST_CASE("inspect reports unavailable builtins and preserves extension errors")
