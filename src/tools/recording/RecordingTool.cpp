@@ -13,8 +13,10 @@
 #include <condition_variable>
 #include <ctime>
 #include <deque>
+#include <iterator>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <thread>
 #include <utility>
@@ -1403,12 +1405,21 @@ namespace dvb::tools::recording
 			if (meta.value("startState", std::string{}) != "noPlayer")
 				steps.push_back(json{ { "assert", "noBlockingMenu" } });
 
+			// Only a driven pose spends the gap that a wall wait would.
+			const bool smoothPose =
+				ReadBool(a_args, "interpolate", true) && static_cast<bool>(backend.poseDriver);
 			ReplayTimeline timeline;
+			std::vector<std::pair<std::int64_t, PlanePosition>> poseTrack;
 			for (const auto& step : document.at("steps"))
 			{
 				// Recorded steps carry atMs; events carry tMs.
 				if (const auto at = TimeField(step, "atMs"))
 				{
+					if (const auto pose = step.find("pose");
+						pose != step.end() && pose->is_array() && pose->size() >= 2 &&
+						(*pose)[0].is_number() && (*pose)[1].is_number())
+						poseTrack.emplace_back(
+							*at, PlanePosition{ (*pose)[0].get<double>(), (*pose)[1].get<double>() });
 					auto clean = step;
 					if (!clean.contains("pose"))
 						clean.erase("atMs");
@@ -1418,6 +1429,16 @@ namespace dvb::tools::recording
 				else
 					steps.push_back(step);
 			}
+
+			std::ranges::stable_sort(poseTrack, {}, &decltype(poseTrack)::value_type::first);
+			// Last recorded pose before a_atMs; the event's own sample is post-move.
+			const auto poseBefore = [&](std::int64_t a_atMs) -> std::optional<PlanePosition> {
+				const auto it = std::ranges::lower_bound(
+					poseTrack, a_atMs, {}, &decltype(poseTrack)::value_type::first);
+				if (it == poseTrack.begin())
+					return std::nullopt;
+				return std::prev(it)->second;
+			};
 
 			json unsupported = json::array();
 			const auto activityEvents =
@@ -1505,8 +1526,10 @@ namespace dvb::tools::recording
 				{
 					// Applying the next pose loads the neighboring exterior cells.
 					const auto next = ReadSceneRef(event.at("target"));
-					const bool gridMove =
-						next && IsExteriorGridMove(currentScene, *next);
+					auto       from = currentScene;
+					if (const auto before = poseBefore(*at))
+						from.position = before;
+					const bool gridMove = next && IsExteriorGridMove(from, *next);
 					if (next)
 						currentScene = *next;
 					if (!gridMove)
@@ -1597,7 +1620,7 @@ namespace dvb::tools::recording
 
 			if (!trackedPlan.value("step", json(nullptr)).is_null())
 				steps.push_back(trackedPlan.at("step"));
-			timeline.AppendTo(steps, ReadBool(a_args, "interpolate", true));
+			timeline.AppendTo(steps, smoothPose);
 			const auto timelineEnd = timeline.EndMs();
 			const auto trackedDuration =
 				trackedPlan.value("durationMs", std::int64_t{ 0 });

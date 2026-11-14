@@ -1,8 +1,7 @@
 #include "tools/recording/ReplayTimeline.h"
 
 #include <algorithm>
-#include <charconv>
-#include <limits>
+#include <cmath>
 
 namespace dvb::tools::recording
 {
@@ -34,56 +33,34 @@ namespace dvb::tools::recording
 		};
 	}
 
-	namespace
-	{
-		std::uint32_t ReadNumericId(const json& a_value)
-		{
-			if (!a_value.is_number_integer())
-				return 0;
-			const auto id = a_value.get<std::int64_t>();
-			return id > 0 && id <= std::numeric_limits<std::uint32_t>::max() ?
-			           static_cast<std::uint32_t>(id) :
-			           0;
-		}
-
-		std::uint32_t ReadFormId(const json& a_object)
-		{
-			if (const auto id = a_object.find("formId"); id != a_object.end())
-				if (const auto value = ReadNumericId(*id))
-					return value;
-			if (const auto hex = a_object.find("formIdHex");
-				hex != a_object.end() && hex->is_string())
-			{
-				const auto& text = hex->get_ref<const std::string&>();
-				std::uint32_t value = 0;
-				const auto    digits = text.starts_with("0x") ? text.data() + 2 : text.data();
-				const auto    end = text.data() + text.size();
-				if (std::from_chars(digits, end, value, 16).ec == std::errc{})
-					return value;
-			}
-			return 0;
-		}
-	}
-
 	std::optional<SceneRef> ReadSceneRef(const json& a_scene)
 	{
 		if (!a_scene.is_object())
 			return std::nullopt;
 		SceneRef ref;
 		ref.interior = a_scene.value("interior", false);
-		if (const auto id = a_scene.find("worldspaceFormID"); id != a_scene.end())
-			ref.worldspaceFormId = ReadNumericId(*id);
-		if (ref.worldspaceFormId == 0)
-			if (const auto worldspace = a_scene.find("worldspace");
-				worldspace != a_scene.end() && worldspace->is_object())
-				ref.worldspaceFormId = ReadFormId(*worldspace);
+		ref.worldspaceFormId = a_scene.value("worldspaceFormID", std::uint32_t{ 0 });
+		if (const auto anchor = a_scene.find("anchor");
+			anchor != a_scene.end() && anchor->is_object())
+		{
+			const auto x = anchor->find("x");
+			const auto y = anchor->find("y");
+			if (x != anchor->end() && y != anchor->end() && x->is_number() && y->is_number())
+				ref.position = PlanePosition{ x->get<double>(), y->get<double>() };
+		}
 		return ref;
 	}
 
 	bool IsExteriorGridMove(const SceneRef& a_from, const SceneRef& a_to)
 	{
-		return !a_from.interior && !a_to.interior && a_from.worldspaceFormId != 0 &&
-		       a_from.worldspaceFormId == a_to.worldspaceFormId;
+		if (a_from.interior || a_to.interior || a_from.worldspaceFormId == 0 ||
+			a_from.worldspaceFormId != a_to.worldspaceFormId)
+			return false;
+		// Without both positions a teleport cannot be ruled out.
+		if (!a_from.position || !a_to.position)
+			return false;
+		return std::hypot(a_to.position->x - a_from.position->x,
+				   a_to.position->y - a_from.position->y) <= kExteriorCellUnits;
 	}
 
 	void ReplayTimeline::Push(std::int64_t a_atMs, json a_step, bool a_leads)
@@ -127,7 +104,7 @@ namespace dvb::tools::recording
 		return end;
 	}
 
-	void ReplayTimeline::AppendTo(json& a_steps, bool a_interpolate)
+	void ReplayTimeline::AppendTo(json& a_steps, bool a_smooth)
 	{
 		std::ranges::stable_sort(m_items, [](const Item& a_left, const Item& a_right) {
 			if (a_left.atMs != a_right.atMs)
@@ -158,7 +135,7 @@ namespace dvb::tools::recording
 			auto& previous = a_steps.back();
 			if (previous.contains("pose") && !previous.contains("wait"))
 				previous["wait"] = wait;
-			else if (!(a_interpolate && next.step.contains("pose")))
+			else if (!(a_smooth && next.step.contains("pose")))
 				a_steps.push_back(json{ { "wait", wait } });
 		}
 	}

@@ -13,17 +13,26 @@ namespace dvb::tools::recording
 	json TransitionWaitStep();
 	json PlayerReadyStep();
 
+	struct PlanePosition
+	{
+		double x = 0.0;
+		double y = 0.0;
+	};
+
+	inline constexpr double kExteriorCellUnits = 4096.0;
+
 	// Where the player is, as far as telling a grid move from a transition.
 	struct SceneRef
 	{
-		bool          interior = false;
-		std::uint32_t worldspaceFormId = 0;
+		bool                         interior = false;
+		std::uint32_t                worldspaceFormId = 0;
+		std::optional<PlanePosition> position;
 	};
 
 	// Reads a recorded scene target (cell event or meta); empty when untyped.
 	std::optional<SceneRef> ReadSceneRef(const json& a_scene);
 
-	// Walking between exterior cells of one worldspace is not a transition.
+	// A hop of one cell or less is walking; farther or unplaced is a transition.
 	[[nodiscard]] bool IsExteriorGridMove(const SceneRef& a_from, const SceneRef& a_to);
 
 	// Recorded items on the recording's clock, turned into scenario steps.
@@ -38,9 +47,8 @@ namespace dvb::tools::recording
 
 		void AddCellTransition(std::int64_t a_atMs, json a_target);
 
-		// Steps in clock order. With a_interpolate the pose driver spends the
-		// gap before a pose step, so no wall wait is emitted for it.
-		void AppendTo(json& a_steps, bool a_interpolate);
+		// Steps in clock order; a_smooth drops the wall wait before a pose.
+		void AppendTo(json& a_steps, bool a_smooth);
 
 		[[nodiscard]] std::int64_t EndMs() const;
 		[[nodiscard]] bool         Empty() const { return m_items.empty(); }

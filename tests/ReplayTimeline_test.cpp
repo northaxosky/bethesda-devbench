@@ -22,10 +22,10 @@ namespace
 		return json{ { "pose", json::array({ a_x, 0, 0, 0, 0 }) }, { "atMs", 0 } };
 	}
 
-	json Scene(bool a_interior, int a_worldspace)
+	json Scene(bool a_interior, int a_worldspace, double a_x = 0.0)
 	{
-		return json{ { "interior", a_interior },
-			{ "worldspace", json{ { "formId", a_worldspace } } } };
+		return json{ { "interior", a_interior }, { "worldspaceFormID", a_worldspace },
+			{ "anchor", json{ { "x", a_x }, { "y", 0.0 } } } };
 	}
 
 	std::vector<std::string> Kinds(const json& a_steps)
@@ -82,10 +82,14 @@ TEST_CASE("exterior cell borders are not transitions but interiors and worldspac
 	CHECK(!IsExteriorGridMove(exterior, *ReadSceneRef(Scene(false, 61))));
 	CHECK(!IsExteriorGridMove(exterior, *ReadSceneRef(Scene(true, 60))));
 	CHECK(!IsExteriorGridMove(*ReadSceneRef(Scene(true, 60)), exterior));
-	// Meta carries the worldspace as a bare id; hex ids read the same.
-	CHECK(IsExteriorGridMove(
-		*ReadSceneRef(json{ { "interior", false }, { "worldspaceFormID", 60 } }),
-		*ReadSceneRef(json{ { "worldspace", json{ { "formIdHex", "0x0000003C" } } } })));
+}
+
+TEST_CASE("a far move inside one worldspace is fast travel and keeps its transition")
+{
+	const auto from = *ReadSceneRef(Scene(false, 60));
+	CHECK(IsExteriorGridMove(from, *ReadSceneRef(Scene(false, 60, 4096))));
+	CHECK(!IsExteriorGridMove(from, *ReadSceneRef(Scene(false, 60, 40000))));
+	CHECK(!IsExteriorGridMove(from, *ReadSceneRef(json{ { "interior", false }, { "worldspaceFormID", 60 } })));
 }
 
 TEST_CASE("smooth replay spends the gap after a non-pose item on the pose clock")
