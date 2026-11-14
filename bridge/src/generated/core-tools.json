@@ -898,8 +898,8 @@
               },
               "timeoutMs": {
                 "default": 6000,
-                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); burst: up to 600000, default grows with the frames",
-                "maximum": 60000,
+                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); single capture: up to 60000; burst: up to 600000, default grows with the frames",
+                "maximum": 600000,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -1863,8 +1863,8 @@
               },
               "timeoutMs": {
                 "default": 6000,
-                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); burst: up to 600000, default grows with the frames",
-                "maximum": 60000,
+                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); single capture: up to 60000; burst: up to 600000, default grows with the frames",
+                "maximum": 600000,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -2828,8 +2828,8 @@
               },
               "timeoutMs": {
                 "default": 6000,
-                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); burst: up to 600000, default grows with the frames",
-                "maximum": 60000,
+                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); single capture: up to 60000; burst: up to 600000, default grows with the frames",
+                "maximum": 600000,
                 "minimum": 1,
                 "type": "integer"
               },

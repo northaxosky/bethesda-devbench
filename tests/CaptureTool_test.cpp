@@ -608,3 +608,32 @@ TEST_CASE("capture burst forwards the upstream request, runs one at a time and f
 
 	CHECK(harness.Invoke(json{ { "action", "burst" }, { "kind", key }, { "checkpointId", "d" }, { "count", 1 } }).ok);
 }
+
+TEST_CASE("capture burst refuses a prefix that already has artifacts")
+{
+	Harness           harness;
+	const std::string key = "capture-burst-stale-provider";
+	json              seen;
+	int               dispatches = 0;
+	RegisterProvider(key, [&](const json& a_args, const ToolContext&) {
+		seen = a_args;
+		++dispatches;
+		return json{ { "runId", 1 } };
+	});
+	const auto burst = [&](const char* a_id) {
+		return harness.Invoke(json{ { "action", "burst" }, { "kind", key }, { "checkpointId", a_id }, { "count", 2 } });
+	};
+
+	CHECK(burst("first").ok);
+	const auto directory = fs::path(seen.at("manifestPath").get<std::string>()).parent_path();
+	harness.events.Publish("capture.burst.ready", json{ { "requestId", seen.at("requestId") }, { "ok", true } });
+	fs::create_directories(directory);
+
+	// A dropped frame would otherwise read as an earlier run's file.
+	std::ofstream(directory / "stale_0001.png") << "old";
+	CHECK(burst("stale").errorCode == 409);
+	std::ofstream(directory / "kept_manifest.json") << "{}";
+	CHECK(burst("kept").errorCode == 409);
+	CHECK(dispatches == 1);
+	CHECK(burst("fresh").ok);
+}

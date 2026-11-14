@@ -26,6 +26,8 @@ namespace dvb::tools::capture
 		namespace fs = std::filesystem;
 		using namespace std::chrono;
 
+		constexpr long kSingleCaptureMaxTimeoutMs = 60000;
+
 		constexpr std::string_view kImageExtensions[] = {
 			".bmp", ".png", ".jpg", ".jpeg", ".dds"
 		};
@@ -1020,7 +1022,7 @@ namespace dvb::tools::capture
 			}
 
 			const auto      timeout = milliseconds(ReadMilliseconds(
-				a_args, "timeoutMs", configuration.timeout, 1, 60000));
+				a_args, "timeoutMs", configuration.timeout, 1, kSingleCaptureMaxTimeoutMs));
 			const auto      poll = milliseconds(ReadMilliseconds(
 				a_args, "pollMs", milliseconds(100), 10, 1000));
 			AwaitedArtifact ready;
@@ -1106,17 +1108,33 @@ namespace dvb::tools::capture
 				a_run.timeoutMs);
 		}
 
-		static int CountWrittenFrames(const BurstRun& a_run)
+		static int CountBurstFrames(const fs::path& a_directory, const std::string& a_prefix, int a_count)
 		{
 			int             written = 0;
 			std::error_code ec;
-			for (const auto& entry : fs::directory_iterator(PathFromUtf8(a_run.outputDir), ec))
+			for (const auto& entry : fs::directory_iterator(a_directory, ec))
 			{
 				if (CaptureBurstLogic::IsBurstFrame(
-						entry.path().filename().string(), a_run.prefix, a_run.count))
+						Utf8Generic(entry.path().filename()), a_prefix, a_count))
 					++written;
 			}
 			return written;
+		}
+
+		static int CountWrittenFrames(const BurstRun& a_run)
+		{
+			return CountBurstFrames(PathFromUtf8(a_run.outputDir), a_run.prefix, a_run.count);
+		}
+
+		// A dropped frame must not be mistaken for an older run's file.
+		static void EnsureNewBurstArtifacts(
+			const fs::path& a_directory, const std::string& a_prefix, int a_count)
+		{
+			EnsureNewArtifactPaths(a_directory / (a_prefix + "_manifest.json"));
+			if (CountBurstFrames(a_directory, a_prefix, a_count) > 0)
+				throw ToolError(409, std::format(
+										 "burst frames for '{}' already exist in '{}'; existing artifacts are never overwritten",
+										 a_prefix, Utf8Generic(a_directory)));
 		}
 
 		// A burst needs a provider; the native fallback takes single frames only.
@@ -1159,6 +1177,7 @@ namespace dvb::tools::capture
 
 			auto directory = CaptureDirectory(configuration, backend, a_args);
 			CreateDirectory(directory);
+			EnsureNewBurstArtifacts(directory, prefix, request->count);
 
 			BurstRun run;
 			run.requestId = std::format("{}#burst#{}", prefix, sequence);
@@ -1190,8 +1209,7 @@ namespace dvb::tools::capture
 					{ "h", request->subrect->h },
 				};
 
-			// Reserve the slot first so a concurrent request sees this burst running; the
-			// cursor is taken there too, since a fast provider can publish ready first.
+			// Cursor taken with the slot: a fast provider can publish ready first.
 			std::uint64_t runId = 0;
 			{
 				const std::lock_guard lock(burstMutex);
@@ -1317,7 +1335,7 @@ namespace dvb::tools::capture
 					"MenuControls::QueueScreenshot did not queue a screenshot (handler unavailable or already queued)");
 
 			const auto  timeout = milliseconds(ReadMilliseconds(
-				a_args, "timeoutMs", configuration.timeout, 1, 60000));
+				a_args, "timeoutMs", configuration.timeout, 1, kSingleCaptureMaxTimeoutMs));
 			const auto  poll = milliseconds(ReadMilliseconds(
 				a_args, "pollMs", milliseconds(100), 10, 1000));
 			ScannedFile native;
@@ -1611,8 +1629,8 @@ namespace dvb::tools::capture
 												{ "description", "override the configured canonical output root for provider or native captures" } } },
 								{ "cleanup", json{ { "type", "boolean" }, { "default", false },
 												 { "description", "accepted for upstream compatibility; native relocation always leaves one canonical artifact" } } },
-								{ "timeoutMs", json{ { "type", "integer" }, { "minimum", 1 }, { "maximum", 60000 }, { "default", CaptureConfiguration{}.timeout.count() },
-												   { "description", std::format("capture wait bound in ms; default is captureTimeoutMs ({} unless configured); burst: up to 600000, default grows with the frames", kDefaultCaptureTimeoutMs) } } },
+								{ "timeoutMs", json{ { "type", "integer" }, { "minimum", 1 }, { "maximum", CaptureBurstLogic::kMaxTimeoutMs }, { "default", CaptureConfiguration{}.timeout.count() },
+												   { "description", std::format("capture wait bound in ms; default is captureTimeoutMs ({} unless configured); single capture: up to {}; burst: up to {}, default grows with the frames", kDefaultCaptureTimeoutMs, kSingleCaptureMaxTimeoutMs, CaptureBurstLogic::kMaxTimeoutMs) } } },
 								{ "pollMs", json{ { "type", "integer" }, { "minimum", 10 }, { "maximum", 1000 } } },
 								{ "subrect", json{ { "type", "object" },
 												 { "description", "provider request {x,y,w,h} in normalized 0..1 UV" } } },
