@@ -198,7 +198,7 @@
           "readOnly": false
         },
         {
-          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values before lowering through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
+          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values; where the runtime has a pose driver, the run's pose steps are interpolated per frame as one trajectory (needs allowControlActions), otherwise each lowers through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -367,7 +367,7 @@
           "readOnly": false
         },
         {
-          "description": "Synthetic input through Fallout 4's native input seams. action='capabilities' (default) reports readiness, limits, injection path, and the complete DirectInput scan-code catalog. Mutations require allowControlActions=true. 'down' creates a bounded owner lease; same-owner down is idempotent and another owner receives 409. 'up' releases only that owner's lease. 'tap' and 'sequence' use wall-clock timing; sequence is fully prevalidated and balanced before dispatch. 'releaseAll' is owner-scoped externally. Queued native work is generation-gated so cancelled, expired, or lifecycle-invalidated downs cannot execute later. Releases remain leased and retry until native acknowledgement. Physical keyboard state is observed but never modified. Adapter-provided devices, when present, use the same permission and ownership surface.",
+          "description": "Synthetic input through Fallout 4's native input seams. action='capabilities' (default) reports readiness, limits, injection path, and the complete DirectInput scan-code catalog. Mutations require allowControlActions=true. 'down' creates a bounded owner lease; same-owner down is idempotent and another owner receives 409. 'up' releases only that owner's lease. 'tap' and 'sequence' use wall-clock timing; sequence is fully prevalidated and balanced before dispatch. 'releaseAll' is owner-scoped externally. Queued native work is generation-gated so cancelled, expired, or lifecycle-invalidated downs cannot execute later. Releases remain leased and retry until native acknowledgement. Physical keyboard state is observed but never modified. Mouse buttons are keys too (mouseLeft/mouseRight/mouseMiddle, codes 256-258, injected as mouse button events). device='mouse': 'down', 'up', 'tap' and 'click' (a tap) take button left|right|middle (default left) and share the key leases; 'move' (x, y in game-window client pixels) sets the engine's menu cursor and 'status' reports it, both only where the adapter has a pointer; neither changes OS focus or the OS cursor. Adapter-provided devices, when present, use the same permission and ownership surface.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -379,6 +379,8 @@
                   "down",
                   "up",
                   "tap",
+                  "click",
+                  "move",
                   "sequence",
                   "releaseAll"
                 ],
@@ -387,9 +389,19 @@
               "all": {
                 "type": "boolean"
               },
+              "button": {
+                "description": "mouse down/up/tap/click: button (default left)",
+                "enum": [
+                  "left",
+                  "right",
+                  "middle"
+                ],
+                "type": "string"
+              },
               "device": {
                 "enum": [
-                  "keyboard"
+                  "keyboard",
+                  "mouse"
                 ],
                 "type": "string"
               },
@@ -410,12 +422,13 @@
                 "type": "boolean"
               },
               "key": {
+                "description": "down/up/tap: key name, DirectInput scan code (1-255), or mouse button code (256-258 = mouseLeft / mouseRight / mouseMiddle)",
                 "oneOf": [
                   {
                     "type": "string"
                   },
                   {
-                    "maximum": 255,
+                    "maximum": 258,
                     "minimum": 1,
                     "type": "integer"
                   }
@@ -430,6 +443,16 @@
                 "maxLength": 128,
                 "minLength": 1,
                 "type": "string"
+              },
+              "x": {
+                "description": "mouse move: client-pixel x",
+                "minimum": 0,
+                "type": "number"
+              },
+              "y": {
+                "description": "mouse move: client-pixel y",
+                "minimum": 0,
+                "type": "number"
               }
             },
             "type": "object"
@@ -613,6 +636,59 @@
             "type": "object"
           },
           "name": "menu",
+          "readOnly": false
+        },
+        {
+          "description": "Read, set or call anything inside an open Fallout 4 Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root or _global. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
+          "inputSchema": {
+            "properties": {
+              "args": {
+                "description": "call: arguments; objects allowed",
+                "type": "array"
+              },
+              "depth": {
+                "description": "get: levels to expand; default 2, maximum 8",
+                "type": "integer"
+              },
+              "limit": {
+                "description": "get: array items, 0 to 4294967295; default 500",
+                "type": "integer"
+              },
+              "menu": {
+                "description": "Open menu name, for example PauseMenu, HUDMenu, CursorMenu, Console, FaderMenu",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "get",
+                  "set",
+                  "call",
+                  "batch"
+                ],
+                "type": "string"
+              },
+              "ops": {
+                "description": "batch: up to 64 steps of op, path, value, args, depth, limit",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "path": {
+                "description": "Dotted path from _root or _global",
+                "type": "string"
+              },
+              "value": {
+                "description": "set: the new value"
+              }
+            },
+            "required": [
+              "op",
+              "menu"
+            ],
+            "type": "object"
+          },
+          "name": "gfx",
           "readOnly": false
         },
         {
@@ -1046,7 +1122,7 @@
           "readOnly": false
         },
         {
-          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values before lowering through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
+          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values; where the runtime has a pose driver, the run's pose steps are interpolated per frame as one trajectory (needs allowControlActions), otherwise each lowers through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1215,7 +1291,7 @@
           "readOnly": false
         },
         {
-          "description": "Synthetic input through Skyrim Special Edition's native input seams. action='capabilities' (default) reports readiness, limits, injection path, and the complete DirectInput scan-code catalog. Mutations require allowControlActions=true. 'down' creates a bounded owner lease; same-owner down is idempotent and another owner receives 409. 'up' releases only that owner's lease. 'tap' and 'sequence' use wall-clock timing; sequence is fully prevalidated and balanced before dispatch. 'releaseAll' is owner-scoped externally. Queued native work is generation-gated so cancelled, expired, or lifecycle-invalidated downs cannot execute later. Releases remain leased and retry until native acknowledgement. Physical keyboard state is observed but never modified. Adapter-provided devices, when present, use the same permission and ownership surface.",
+          "description": "Synthetic input through Skyrim Special Edition's native input seams. action='capabilities' (default) reports readiness, limits, injection path, and the complete DirectInput scan-code catalog. Mutations require allowControlActions=true. 'down' creates a bounded owner lease; same-owner down is idempotent and another owner receives 409. 'up' releases only that owner's lease. 'tap' and 'sequence' use wall-clock timing; sequence is fully prevalidated and balanced before dispatch. 'releaseAll' is owner-scoped externally. Queued native work is generation-gated so cancelled, expired, or lifecycle-invalidated downs cannot execute later. Releases remain leased and retry until native acknowledgement. Physical keyboard state is observed but never modified. Mouse buttons are keys too (mouseLeft/mouseRight/mouseMiddle, codes 256-258, injected as mouse button events). device='mouse': 'down', 'up', 'tap' and 'click' (a tap) take button left|right|middle (default left) and share the key leases; 'move' (x, y in game-window client pixels) sets the engine's menu cursor and 'status' reports it, both only where the adapter has a pointer; neither changes OS focus or the OS cursor. Adapter-provided devices, when present, use the same permission and ownership surface.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1227,6 +1303,8 @@
                   "down",
                   "up",
                   "tap",
+                  "click",
+                  "move",
                   "sequence",
                   "releaseAll"
                 ],
@@ -1235,9 +1313,19 @@
               "all": {
                 "type": "boolean"
               },
+              "button": {
+                "description": "mouse down/up/tap/click: button (default left)",
+                "enum": [
+                  "left",
+                  "right",
+                  "middle"
+                ],
+                "type": "string"
+              },
               "device": {
                 "enum": [
-                  "keyboard"
+                  "keyboard",
+                  "mouse"
                 ],
                 "type": "string"
               },
@@ -1258,12 +1346,13 @@
                 "type": "boolean"
               },
               "key": {
+                "description": "down/up/tap: key name, DirectInput scan code (1-255), or mouse button code (256-258 = mouseLeft / mouseRight / mouseMiddle)",
                 "oneOf": [
                   {
                     "type": "string"
                   },
                   {
-                    "maximum": 255,
+                    "maximum": 258,
                     "minimum": 1,
                     "type": "integer"
                   }
@@ -1278,6 +1367,16 @@
                 "maxLength": 128,
                 "minLength": 1,
                 "type": "string"
+              },
+              "x": {
+                "description": "mouse move: client-pixel x",
+                "minimum": 0,
+                "type": "number"
+              },
+              "y": {
+                "description": "mouse move: client-pixel y",
+                "minimum": 0,
+                "type": "number"
               }
             },
             "type": "object"
@@ -1461,6 +1560,59 @@
             "type": "object"
           },
           "name": "menu",
+          "readOnly": false
+        },
+        {
+          "description": "Read, set or call anything inside an open Skyrim Special Edition Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root or _global. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
+          "inputSchema": {
+            "properties": {
+              "args": {
+                "description": "call: arguments; objects allowed",
+                "type": "array"
+              },
+              "depth": {
+                "description": "get: levels to expand; default 2, maximum 8",
+                "type": "integer"
+              },
+              "limit": {
+                "description": "get: array items, 0 to 4294967295; default 500",
+                "type": "integer"
+              },
+              "menu": {
+                "description": "Open menu name, for example Journal Menu, HUD Menu, Cursor Menu, Fader Menu, Mist Menu, LootMenu, Console, Overlay Interaction Menu",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "get",
+                  "set",
+                  "call",
+                  "batch"
+                ],
+                "type": "string"
+              },
+              "ops": {
+                "description": "batch: up to 64 steps of op, path, value, args, depth, limit",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "path": {
+                "description": "Dotted path from _root or _global",
+                "type": "string"
+              },
+              "value": {
+                "description": "set: the new value"
+              }
+            },
+            "required": [
+              "op",
+              "menu"
+            ],
+            "type": "object"
+          },
+          "name": "gfx",
           "readOnly": false
         },
         {
@@ -1893,7 +2045,7 @@
           "readOnly": false
         },
         {
-          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values before lowering through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
+          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values; where the runtime has a pose driver, the run's pose steps are interpolated per frame as one trajectory (needs allowControlActions), otherwise each lowers through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -2062,7 +2214,7 @@
           "readOnly": false
         },
         {
-          "description": "Synthetic input through Skyrim VR's native input seams. action='capabilities' (default) reports readiness, limits, injection path, and the complete DirectInput scan-code catalog. Mutations require allowControlActions=true. 'down' creates a bounded owner lease; same-owner down is idempotent and another owner receives 409. 'up' releases only that owner's lease. 'tap' and 'sequence' use wall-clock timing; sequence is fully prevalidated and balanced before dispatch. 'releaseAll' is owner-scoped externally. Queued native work is generation-gated so cancelled, expired, or lifecycle-invalidated downs cannot execute later. Releases remain leased and retry until native acknowledgement. Physical keyboard state is observed but never modified. Adapter-provided devices, when present, use the same permission and ownership surface.",
+          "description": "Synthetic input through Skyrim VR's native input seams. action='capabilities' (default) reports readiness, limits, injection path, and the complete DirectInput scan-code catalog. Mutations require allowControlActions=true. 'down' creates a bounded owner lease; same-owner down is idempotent and another owner receives 409. 'up' releases only that owner's lease. 'tap' and 'sequence' use wall-clock timing; sequence is fully prevalidated and balanced before dispatch. 'releaseAll' is owner-scoped externally. Queued native work is generation-gated so cancelled, expired, or lifecycle-invalidated downs cannot execute later. Releases remain leased and retry until native acknowledgement. Physical keyboard state is observed but never modified. Mouse buttons are keys too (mouseLeft/mouseRight/mouseMiddle, codes 256-258, injected as mouse button events). device='mouse': 'down', 'up', 'tap' and 'click' (a tap) take button left|right|middle (default left) and share the key leases; 'move' (x, y in game-window client pixels) sets the engine's menu cursor and 'status' reports it, both only where the adapter has a pointer; neither changes OS focus or the OS cursor. Adapter-provided devices, when present, use the same permission and ownership surface.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -2074,6 +2226,8 @@
                   "down",
                   "up",
                   "tap",
+                  "click",
+                  "move",
                   "sequence",
                   "releaseAll"
                 ],
@@ -2082,9 +2236,19 @@
               "all": {
                 "type": "boolean"
               },
+              "button": {
+                "description": "mouse down/up/tap/click: button (default left)",
+                "enum": [
+                  "left",
+                  "right",
+                  "middle"
+                ],
+                "type": "string"
+              },
               "device": {
                 "enum": [
                   "keyboard",
+                  "mouse",
                   "vrTrackedSet"
                 ],
                 "type": "string"
@@ -2106,12 +2270,13 @@
                 "type": "boolean"
               },
               "key": {
+                "description": "down/up/tap: key name, DirectInput scan code (1-255), or mouse button code (256-258 = mouseLeft / mouseRight / mouseMiddle)",
                 "oneOf": [
                   {
                     "type": "string"
                   },
                   {
-                    "maximum": 255,
+                    "maximum": 258,
                     "minimum": 1,
                     "type": "integer"
                   }
@@ -2126,6 +2291,16 @@
                 "maxLength": 128,
                 "minLength": 1,
                 "type": "string"
+              },
+              "x": {
+                "description": "mouse move: client-pixel x",
+                "minimum": 0,
+                "type": "number"
+              },
+              "y": {
+                "description": "mouse move: client-pixel y",
+                "minimum": 0,
+                "type": "number"
               }
             },
             "type": "object"
@@ -2309,6 +2484,59 @@
             "type": "object"
           },
           "name": "menu",
+          "readOnly": false
+        },
+        {
+          "description": "Read, set or call anything inside an open Skyrim VR Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root or _global. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
+          "inputSchema": {
+            "properties": {
+              "args": {
+                "description": "call: arguments; objects allowed",
+                "type": "array"
+              },
+              "depth": {
+                "description": "get: levels to expand; default 2, maximum 8",
+                "type": "integer"
+              },
+              "limit": {
+                "description": "get: array items, 0 to 4294967295; default 500",
+                "type": "integer"
+              },
+              "menu": {
+                "description": "Open menu name, for example Journal Menu, HUD Menu, Cursor Menu, Fader Menu, Mist Menu, LootMenu, Console, Overlay Interaction Menu",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "get",
+                  "set",
+                  "call",
+                  "batch"
+                ],
+                "type": "string"
+              },
+              "ops": {
+                "description": "batch: up to 64 steps of op, path, value, args, depth, limit",
+                "items": {
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "path": {
+                "description": "Dotted path from _root or _global",
+                "type": "string"
+              },
+              "value": {
+                "description": "set: the new value"
+              }
+            },
+            "required": [
+              "op",
+              "menu"
+            ],
+            "type": "object"
+          },
+          "name": "gfx",
           "readOnly": false
         },
         {
