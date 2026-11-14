@@ -1,6 +1,7 @@
 #include "Lifecycle.h"
 
 #include "EventBus.h"
+#include "FrameTasks.h"
 
 #include <algorithm>
 #include <cstring>
@@ -77,12 +78,14 @@ namespace dvb::fallout4::Lifecycle
 			{}
 		}
 
+		std::shared_ptr<void> g_canLoadSampler;
+
 		void StartEngineCanLoadSampler()
 		{
-			const auto tasks = F4SE::GetTaskInterface();
-			if (!tasks)
-				return;
-			tasks->AddTaskPermanent([] { SampleEngineCanLoad(); });
+			g_canLoadSampler = FrameTasks::Subscribe([] {
+				SampleEngineCanLoad();
+				return true;
+			});
 		}
 
 		std::optional<std::string> DecodeMessageName(std::uint32_t a_dataLen, const void* a_data)
