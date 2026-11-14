@@ -53,11 +53,8 @@ namespace dvb::tools
 			.gameName = a_profile.displayName,
 			.contextFreeOpenMenus = a_profile.contextFreeMenus,
 		};
-		const gfx::GfxBackend gfxBackend{
-			.gameName = a_profile.displayName,
-			.exampleMenus = KnownMenus(a_profile),
-			.supported = a_profile.family == GameFamily::kFallout4,
-		};
+		gfx::GfxBackend gfxBackend;
+		gfx::ApplyGameProfile(gfxBackend, a_profile);
 		const std::array                          descriptors{
 			BuildPingDescriptor(),
 			BuildConsoleDescriptor(),

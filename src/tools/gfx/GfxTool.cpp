@@ -141,6 +141,13 @@ namespace dvb::tools::gfx
 		}
 	}
 
+	void ApplyGameProfile(GfxBackend& a_backend, const GameProfile& a_profile)
+	{
+		a_backend.gameName = a_profile.displayName;
+		a_backend.exampleMenus = KnownMenus(a_profile);
+		a_backend.supported = a_profile.family == GameFamily::kFallout4;
+	}
+
 	ToolDescriptor BuildGfxDescriptor(const GfxBackend* a_backend)
 	{
 		const GfxBackend fallback;

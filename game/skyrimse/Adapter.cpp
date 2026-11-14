@@ -45,11 +45,8 @@ namespace dvb::skyrimse
 		auto menu = MakeMenuBackend();
 		menu.gameName = profile.displayName;
 		menu.contextFreeOpenMenus = profile.contextFreeMenus;
-		const tools::gfx::GfxBackend gfx{
-			.gameName = profile.displayName,
-			.exampleMenus = KnownMenus(profile),
-			.supported = false,
-		};
+		tools::gfx::GfxBackend gfx;
+		tools::gfx::ApplyGameProfile(gfx, profile);
 		auto recording = recording::MakeRecordingBackend();
 		recording.gameId = profile.id;
 		recording.gameName = profile.displayName;

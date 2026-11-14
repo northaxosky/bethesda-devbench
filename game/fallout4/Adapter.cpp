@@ -28,8 +28,7 @@ namespace dvb::fallout4
 		menu.gameName = profile.displayName;
 		menu.contextFreeOpenMenus = profile.contextFreeMenus;
 		auto gfx = MakeGfxBackend();
-		gfx.gameName = profile.displayName;
-		gfx.exampleMenus = KnownMenus(profile);
+		tools::gfx::ApplyGameProfile(gfx, profile);
 		auto recording = MakeRecordingBackend();
 		recording.gameId = profile.id;
 		recording.gameName = profile.displayName;
