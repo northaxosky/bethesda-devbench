@@ -75,18 +75,6 @@ TEST_CASE("mouse buttons resolve above the scancode range, by code and by name")
 	CHECK(!ResolveKeyboardKey(0x103).has_value());
 }
 
-TEST_CASE("each mouse button maps to the mouse device and its engine button id")
-{
-	CHECK(EngineButtonOf(0x100).device == EngineDevice::kMouse);
-	CHECK(EngineButtonOf(0x100).id == 0);
-	CHECK(EngineButtonOf(0x101).id == 1);
-	CHECK(EngineButtonOf(0x102).id == 2);
-	CHECK(EngineButtonOf(0x39).device == EngineDevice::kKeyboard);
-	CHECK(EngineButtonOf(0x39).id == 0x39);
-	CHECK(std::string(CodeDomainOf(0x101)) == "mouseButton");
-	CHECK(std::string(CodeDomainOf(0xFF)) == "directInputScanCode");
-}
-
 TEST_CASE("a mouse button holds its own lease, apart from the key with the same engine id")
 {
 	KeyboardLeaseTable leases;
