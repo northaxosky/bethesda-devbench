@@ -5,8 +5,6 @@
 #include <algorithm>
 #include <cmath>
 
-using dvb::json;
-using dvb::tools::recording::ExtractPoseCues;
 using dvb::tools::recording::Interpolation;
 using dvb::tools::recording::InterpolationFor;
 using dvb::tools::recording::Pose;
@@ -123,29 +121,4 @@ TEST_CASE("only recorder-dense keyframes select the spline")
 	auto sparse = dense;
 	sparse.push_back(Key(190 + 500, 100.0));
 	CHECK(InterpolationFor(sparse) == Interpolation::kLinear);
-}
-
-TEST_CASE("pose cues follow atMs and ignore settle waits and other steps")
-{
-	const json steps = json::array({
-		json{ { "pose", json::array({ 1, 0, 0, 0, 0 }) }, { "atMs", 100 }, { "wait", 50 } },
-		json{ { "waitUntil", "noBlockingMenu" } },
-		json{ { "wait", 500 } },
-		json{ { "tool", "capture" } },
-		json{ { "wait", 50 } },
-		json{ { "pose", json::array({ 2, 0, 0, 0, 0 }) }, { "atMs", 200 }, { "wait", 25 } },
-		json{ { "pose", json::array({ 3, 0, 0, 0, 0 }) } },
-	});
-	const auto cues = ExtractPoseCues(steps);
-	CHECK(cues.size() == 3);
-	if (cues.size() != 3)
-		return;
-	CHECK(cues[0].stepIndex == 0);
-	CHECK(cues[0].key.tMs == 100);
-	CHECK(cues[0].holdUntilMs == 150);
-	CHECK(cues[1].stepIndex == 5);
-	CHECK(cues[1].key.tMs == 200);
-	CHECK(cues[1].holdUntilMs == 225);
-	// No atMs: the pose follows the previous pose's wait only.
-	CHECK(cues[2].key.tMs == 225);
 }

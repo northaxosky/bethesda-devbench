@@ -675,6 +675,27 @@ namespace dvb::tools::scenario
 			return step;
 		}
 
+		// A pose sits at its atMs, else after the waits before it; it holds for its wait.
+		void PlacePoseCues(Plan& a_plan)
+		{
+			std::int64_t clockMs = 0;
+			for (auto& step : a_plan.steps)
+			{
+				if (step.kind == StepKind::kPose)
+				{
+					clockMs = step.atMs.value_or(clockMs);
+					step.atMs = clockMs;
+					step.holdUntilMs = clockMs + step.wait.count();
+					a_plan.keyframes.push_back({ clockMs,
+						recording::Pose{ step.pose[0], step.pose[1], step.pose[2],
+							step.pose[3], step.pose[4] } });
+				}
+				if (step.kind == StepKind::kPose || step.kind == StepKind::kWait)
+					clockMs += step.wait.count();
+			}
+			a_plan.interpolation = recording::InterpolationFor(a_plan.keyframes);
+		}
+
 		Plan ParsePlan(
 			const json&           a_args,
 			const ToolRegistry&   a_registry,
@@ -738,13 +759,7 @@ namespace dvb::tools::scenario
 					a_config.poseDriverAllowed, ToolPermission::kControlActions);
 			if (plan.smoothPose && a_config.poseDriver)
 			{
-				for (const auto& cue : recording::ExtractPoseCues(*steps))
-				{
-					plan.steps[cue.stepIndex].atMs = cue.key.tMs;
-					plan.steps[cue.stepIndex].holdUntilMs = cue.holdUntilMs;
-					plan.keyframes.push_back(cue.key);
-				}
-				plan.interpolation = recording::InterpolationFor(plan.keyframes);
+				PlacePoseCues(plan);
 			}
 			const auto maxRunMs =
 				static_cast<std::uint64_t>(a_config.maxRunTime.count());

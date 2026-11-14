@@ -1,7 +1,5 @@
 #pragma once
 
-#include "Json.h"
-
 #include <cstdint>
 #include <vector>
 
@@ -39,17 +37,6 @@ namespace dvb::tools::recording
 
 	// Catmull-Rom only when every gap is dense; otherwise linear.
 	Interpolation InterpolationFor(const std::vector<PoseKeyframe>& a_keyframes);
-
-	// A pose step's keyframe and the clock time it holds until (next item).
-	struct PoseCue
-	{
-		std::size_t  stepIndex = 0;
-		PoseKeyframe key;
-		std::int64_t holdUntilMs = 0;
-	};
-
-	// Poses sit at their atMs, else at the sum of preceding waits.
-	std::vector<PoseCue> ExtractPoseCues(const json& a_steps);
 
 	// The pose as a pure function of time; clamps outside the keyframes.
 	class Trajectory
