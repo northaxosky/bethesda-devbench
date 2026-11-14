@@ -31,7 +31,7 @@ Replies carry `blockedBy` (open blocking menus, each with a hint) while one is o
 Capture uses optional providers or an explicitly selected native screenshot
 fallback, which is inconclusive for visual assertions. No RenderDoc provider
 is bundled. `capture` `action=burst` takes a provider PNG sequence and `action=status` reports it.
-`inspect` `kind=draws` is answered by a renderer plugin's extension. Skyrim retains VR controls, hotkeys/autorun, and optional SMF/FUCK menus.
+Skyrim retains VR controls, hotkeys/autorun, and optional SMF/FUCK menus.
 
 ## Build
 

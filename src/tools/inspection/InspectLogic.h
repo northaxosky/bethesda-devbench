@@ -66,7 +66,6 @@ namespace dvb::tools::inspection
 	// A provider's declared non-empty "source" string, else "extension".
 	std::string ProviderSource(const json& a_descriptor);
 
-	// The reading with "source" set over any of its own; a non-object is kept
-	// under "reading".
+	// Sets "source" over the reading's own; a non-object goes under "reading".
 	json WithSource(json a_reading, std::string_view a_source);
 }
