@@ -558,3 +558,53 @@ TEST_CASE("screenshot listing returns physical paths and surfaces missing direct
 		{ "dir", "does-not-exist" },
 	}));
 }
+
+TEST_CASE("capture burst forwards the upstream request, runs one at a time and folds provider events")
+{
+	Harness           harness;
+	const std::string key = "capture-burst-provider";
+	json              seen;
+	bool              refuse = false;
+	RegisterProvider(key, [&](const json& a_args, const ToolContext&) {
+		seen = a_args;
+		return refuse ? json{ { "error", "device lost" } } : json{ { "runId", 7 } };
+	});
+
+	CHECK(harness.Invoke(json{ { "action", "burst" }, { "kind", "native" }, { "count", 2 } }).errorCode == 400);
+
+	refuse = true;
+	const auto refused = harness.Invoke(json{ { "action", "burst" }, { "kind", key }, { "count", 2 }, { "checkpointId", "b" } });
+	CHECK(refused.errorCode == 502);
+	refuse = false;
+
+	const auto queued = harness.Invoke(json{
+		{ "action", "burst" }, { "kind", key }, { "checkpointId", "b" }, { "count", 2 },
+		{ "everyNFrames", 3 }, { "subrect", json{ { "x", 0 }, { "y", 0 }, { "w", 0.5 }, { "h", 0.5 } } } });
+	CHECK_MESSAGE(queued.ok, queued.errorMessage);
+	if (!queued.ok)
+		return;
+	CHECK(seen.at("action") == "burst");
+	CHECK(seen.at("prefix") == "b");
+	CHECK(seen.at("count") == 2);
+	CHECK(seen.at("everyNFrames") == 3);
+	CHECK(seen.at("excludeUi") == true);
+	CHECK(seen.at("format") == "png");
+	CHECK(seen.at("subrect").at("w") == 0.5);
+	CHECK(queued.value.at("providerRunId") == 7);
+	CHECK(queued.value.at("requestId") == seen.at("requestId"));
+
+	CHECK(harness.Invoke(json{ { "action", "burst" }, { "kind", key }, { "checkpointId", "c" }, { "count", 1 } }).errorCode == 409);
+
+	const auto runId = queued.value.at("runId");
+	const auto manifestPath = fs::path(seen.at("manifestPath").get<std::string>());
+	fs::create_directories(manifestPath.parent_path());
+	std::ofstream(manifestPath) << json{ { "frames", json::array() } }.dump();
+	harness.events.Publish("capture.burst.progress", json{ { "requestId", seen.at("requestId") }, { "captured", 1 } });
+	CHECK(harness.Invoke(json{ { "action", "status" }, { "runId", runId } }).value.at("state") == "running");
+	harness.events.Publish("capture.burst.ready", json{ { "requestId", seen.at("requestId") }, { "ok", true }, { "captured", 2 }, { "manifestPath", seen.at("manifestPath") } });
+	const auto done = harness.Invoke(json{ { "action", "status" }, { "runId", runId } });
+	CHECK(done.value.at("state") == "done");
+	CHECK(done.value.at("manifest").at("timeScale") == 1.0);
+
+	CHECK(harness.Invoke(json{ { "action", "burst" }, { "kind", key }, { "checkpointId", "d" }, { "count", 1 } }).ok);
+}

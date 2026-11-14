@@ -183,10 +183,12 @@ namespace dvb
 		runtime->camera = tools::RegisterCameraTool(
 			server.Tools(), runtime->config.allowControlActions,
 			runtime->adapter.camera);
+		auto captureBackend = runtime->adapter.capture;
+		captureBackend.timeScale = runtime->adapter.timeScale;
 		runtime->capture = tools::capture::RegisterCaptureTool(
 			server.Tools(), server.Events(),
 			tools::capture::CaptureConfigurationFromConfig(runtime->config),
-			runtime->adapter.capture);
+			std::move(captureBackend));
 
 		runtime->adapter.initializeLifecycle(server.Events());
 		runtime->rest = tools::rest::RegisterRestTools(

@@ -5,6 +5,7 @@
 #include "io/PathText.h"
 #include "Ssim.h"
 #include "ToolExtensions.h"
+#include "tools/capture/CaptureBurstLogic.h"
 
 #include <Windows.h>
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <set>
 #include <system_error>
 #include <thread>
@@ -225,15 +227,27 @@ namespace dvb::tools::capture
 			}
 		}
 
+		// The path parts every artifact request names; a burst shares them.
+		void ValidateArtifactNames(const json& a_args, std::string_view a_checkpoint)
+		{
+			ValidatePathSegment("checkpointId", a_checkpoint);
+			ValidatePathSegment("recording", ReadString(a_args, "recording", "adhoc"));
+			ValidatePathSegment("variant", ReadString(a_args, "variant", "default"));
+			if (const auto out = a_args.find("outDir"); out != a_args.end())
+			{
+				if (!out->is_string())
+					throw ToolError(400, "'outDir' must be a string");
+				ValidateRelativeRoot(PathFromUtf8(out->get<std::string>()));
+			}
+		}
+
 		void ValidateCaptureRequest(const json& a_args)
 		{
 			RequireObject(a_args, "capture");
 			const auto checkpoint = ReadString(a_args, "checkpointId");
 			if (checkpoint.empty())
 				throw ToolError(400, "capture requires 'checkpointId'");
-			ValidatePathSegment("checkpointId", checkpoint);
-			ValidatePathSegment("recording", ReadString(a_args, "recording", "adhoc"));
-			ValidatePathSegment("variant", ReadString(a_args, "variant", "default"));
+			ValidateArtifactNames(a_args, checkpoint);
 			if (const auto it = a_args.find("repeat"); it != a_args.end())
 			{
 				if (!it->is_number_integer() || it->get<long long>() < 0)
@@ -241,16 +255,39 @@ namespace dvb::tools::capture
 			}
 			if (const auto it = a_args.find("subrect"); it != a_args.end())
 				ValidateUvRect(*it, "subrect");
-			if (const auto out = a_args.find("outDir"); out != a_args.end())
-			{
-				if (!out->is_string())
-					throw ToolError(400, "'outDir' must be a string");
-				ValidateRelativeRoot(PathFromUtf8(out->get<std::string>()));
-			}
 			(void)ReadBool(a_args, "allowNative", false);
 			(void)ReadBool(a_args, "excludeUi", true);
 			(void)ReadBool(a_args, "cleanup", false);
 			ValidateComparison(a_args);
+		}
+
+		// A provider accepts a request with a receipt object that carries no error.
+		void RequireAcceptedReceipt(const json& a_receipt)
+		{
+			if (!a_receipt.is_object())
+				throw ToolError(502, "capture provider returned a non-object receipt");
+			if (const auto ok = a_receipt.find("ok"); ok != a_receipt.end() && !ok->is_boolean())
+				throw ToolError(502, "capture provider receipt 'ok' must be boolean");
+			if (const auto error = a_receipt.find("error"); error != a_receipt.end() && !error->is_string())
+				throw ToolError(502, "capture provider receipt 'error' must be a string");
+			if (a_receipt.value("ok", true) == false || a_receipt.contains("error"))
+				throw ToolError(502, a_receipt.value(
+										 "error", std::string("capture provider rejected the request")));
+		}
+
+		// Only a sole provider is chosen for kind='auto'; anything else is refused.
+		std::optional<std::string> SoleProvider(const std::vector<std::string>& a_providers)
+		{
+			if (a_providers.size() == 1)
+				return a_providers.front();
+			if (a_providers.empty())
+				return std::nullopt;
+			std::string names;
+			for (const auto& provider : a_providers)
+				names += (names.empty() ? "" : ", ") + provider;
+			throw ToolError(400, std::format(
+									 "multiple capture providers are registered ({}); pass an explicit kind",
+									 names));
 		}
 
 		std::string CaptureStem(const json& a_args)
@@ -901,6 +938,32 @@ namespace dvb::tools::capture
 		CaptureBackend       backend;
 		std::atomic_uint64_t requestSequence{ 0 };
 
+		// One burst runs at a time; the table keeps finished ones for status.
+		struct BurstRun
+		{
+			std::uint64_t               runId = 0;
+			std::string                 requestId;
+			std::string                 provider;
+			std::string                 outputDir;
+			std::string                 prefix;
+			std::string                 manifestPath;
+			int                         count = 0;
+			int                         everyNFrames = 1;
+			long                        timeoutMs = 0;
+			float                       timeScale = 1.0F;
+			std::optional<std::int64_t> providerRunId;
+			std::uint64_t               sinceSeq = 0;
+			steady_clock::time_point    started;
+			CaptureBurstLogic::RunState state;
+		};
+
+		static constexpr std::uintmax_t kMaxManifestBytes = 1U << 20;
+		static constexpr std::size_t    kMaxRememberedBursts = 32;
+
+		std::mutex                    burstMutex;
+		std::map<std::uint64_t, BurstRun> bursts;
+		std::uint64_t                 burstSequence = 0;
+
 		State(EventBus& a_events, CaptureConfiguration a_configuration, CaptureBackend a_backend) :
 			events(a_events),
 			configuration(std::move(a_configuration)),
@@ -948,15 +1011,7 @@ namespace dvb::tools::capture
 			try
 			{
 				queued = entry->handler(providerArgs, a_context);
-				if (!queued.is_object())
-					throw ToolError(502, "capture provider returned a non-object receipt");
-				if (const auto ok = queued.find("ok"); ok != queued.end() && !ok->is_boolean())
-					throw ToolError(502, "capture provider receipt 'ok' must be boolean");
-				if (const auto error = queued.find("error"); error != queued.end() && !error->is_string())
-					throw ToolError(502, "capture provider receipt 'error' must be a string");
-				if (queued.value("ok", true) == false || queued.contains("error"))
-					throw ToolError(502, queued.value(
-											 "error", std::string("capture provider rejected the request")));
+				RequireAcceptedReceipt(queued);
 			}
 			catch (const ToolError&)
 			{
@@ -1026,6 +1081,225 @@ namespace dvb::tools::capture
 			WriteSidecar(physicalPath, result, sequence);
 			events.Publish("capture.saved", result);
 			return result;
+		}
+
+		static bool BurstRunning(const BurstRun& a_run)
+		{
+			return a_run.state.state == CaptureBurstLogic::State::kRunning;
+		}
+
+		// A ready event that arrives after a timeout still turns it to done.
+		void RefreshBurst(BurstRun& a_run)
+		{
+			if (a_run.state.state != CaptureBurstLogic::State::kDone &&
+				a_run.state.state != CaptureBurstLogic::State::kFailed)
+			{
+				for (const auto& event : events.Since(a_run.sinceSeq))
+				{
+					a_run.sinceSeq = event.seq;
+					CaptureBurstLogic::ApplyEvent(a_run.state, a_run.requestId, event.topic, event.payload);
+				}
+			}
+			CaptureBurstLogic::ApplyTimeout(
+				a_run.state,
+				static_cast<long>(duration_cast<milliseconds>(steady_clock::now() - a_run.started).count()),
+				a_run.timeoutMs);
+		}
+
+		static int CountWrittenFrames(const BurstRun& a_run)
+		{
+			int             written = 0;
+			std::error_code ec;
+			for (const auto& entry : fs::directory_iterator(PathFromUtf8(a_run.outputDir), ec))
+			{
+				if (CaptureBurstLogic::IsBurstFrame(
+						entry.path().filename().string(), a_run.prefix, a_run.count))
+					++written;
+			}
+			return written;
+		}
+
+		// A burst needs a provider; the native fallback takes single frames only.
+		std::string BurstProvider(const std::string& a_kind)
+		{
+			if (LowerAscii(a_kind) == "native")
+				throw ToolError(400,
+					"capture burst needs a capture provider; the native fallback takes single frames only");
+			if (LowerAscii(a_kind) != "auto")
+			{
+				if (!ToolExtensions::Find("capture", a_kind))
+					throw ToolError(404, std::format(
+											 "no capture provider registered under '{}'", a_kind));
+				return a_kind;
+			}
+			if (const auto sole = SoleProvider(ToolExtensions::Keys("capture")))
+				return *sole;
+			throw ToolError(404,
+				"no capture provider registered; a burst needs one (see inspect kind=registrants)");
+		}
+
+		json StartBurst(const json& a_args, const ToolContext& a_context)
+		{
+			std::string error;
+			const auto  request = CaptureBurstLogic::ParseBurst(a_args, error);
+			if (!request)
+				throw ToolError(400, "capture burst: " + error);
+			const auto sequence = NextSequence();
+			const auto prefix = ReadString(a_args, "checkpointId", CaptureBurstLogic::AutoCheckpointId(
+																	   duration_cast<milliseconds>(
+																		   system_clock::now().time_since_epoch())
+																		   .count(),
+																	   sequence));
+			ValidateArtifactNames(a_args, prefix);
+			const auto provider = BurstProvider(ReadString(a_args, "kind", "auto"));
+			const auto entry = ToolExtensions::Find("capture", provider);
+			if (!entry)
+				throw ToolError(404, std::format(
+										 "no capture provider registered under '{}'", provider));
+
+			auto directory = CaptureDirectory(configuration, backend, a_args);
+			CreateDirectory(directory);
+
+			BurstRun run;
+			run.requestId = std::format("{}#burst#{}", prefix, sequence);
+			run.provider = provider;
+			run.outputDir = Utf8Generic(directory);
+			run.prefix = prefix;
+			run.manifestPath = Utf8Generic(directory / (prefix + "_manifest.json"));
+			run.count = request->count;
+			run.everyNFrames = request->everyNFrames;
+			run.timeoutMs = request->timeoutMs;
+			run.timeScale = backend.timeScale ? backend.timeScale() : 1.0F;
+
+			json providerArgs{
+				{ "action", "burst" },
+				{ "requestId", run.requestId },
+				{ "outputDir", run.outputDir },
+				{ "prefix", run.prefix },
+				{ "manifestPath", run.manifestPath },
+				{ "count", request->count },
+				{ "everyNFrames", request->everyNFrames },
+				{ "excludeUi", request->excludeUi },
+				{ "format", "png" },
+			};
+			if (request->subrect)
+				providerArgs["subrect"] = json{
+					{ "x", request->subrect->x },
+					{ "y", request->subrect->y },
+					{ "w", request->subrect->w },
+					{ "h", request->subrect->h },
+				};
+
+			// Reserve the slot first so a concurrent request sees this burst running; the
+			// cursor is taken there too, since a fast provider can publish ready first.
+			std::uint64_t runId = 0;
+			{
+				const std::lock_guard lock(burstMutex);
+				for (auto& [id, other] : bursts)
+				{
+					RefreshBurst(other);
+					if (BurstRunning(other))
+						throw ToolError(409, std::format(
+												 "burst {} is still running (capture action='status' runId={})", id, id));
+				}
+				run.sinceSeq = events.HeadSeq();
+				run.started = steady_clock::now();
+				run.runId = runId = ++burstSequence;
+				bursts.emplace(runId, run);
+			}
+
+			std::optional<std::int64_t> providerRunId;
+			try
+			{
+				const auto queued = entry->handler(providerArgs, a_context);
+				RequireAcceptedReceipt(queued);
+				if (const auto id = queued.find("runId"); id != queued.end() && id->is_number_integer())
+					providerRunId = id->get<std::int64_t>();
+			}
+			catch (...)
+			{
+				const std::lock_guard lock(burstMutex);
+				bursts.erase(runId);
+				throw;
+			}
+
+			json out{
+				{ "queued", true },
+				{ "requestId", run.requestId },
+				{ "provider", provider },
+				{ "outputDir", run.outputDir },
+				{ "prefix", run.prefix },
+				{ "manifestPath", run.manifestPath },
+				{ "count", run.count },
+				{ "everyNFrames", run.everyNFrames },
+				{ "timeoutMs", run.timeoutMs },
+				{ "timeScale", run.timeScale },
+			};
+			if (providerRunId)
+				out["providerRunId"] = *providerRunId;
+			out["runId"] = runId;
+
+			const std::lock_guard lock(burstMutex);
+			if (const auto reserved = bursts.find(runId); reserved != bursts.end())
+				reserved->second.providerRunId = providerRunId;
+			while (bursts.size() > kMaxRememberedBursts)
+			{
+				const auto oldest = bursts.begin();
+				if (BurstRunning(oldest->second))
+					break;
+				bursts.erase(oldest);
+			}
+			return out;
+		}
+
+		json ReadManifest(const BurstRun& a_run) const
+		{
+			const auto      path = PathFromUtf8(a_run.state.manifestPath);
+			std::error_code ec;
+			const auto      size = fs::file_size(path, ec);
+			if (ec)
+				return json{ { "manifestNote", "the provider reported a manifest path but no file is there" } };
+			if (size > kMaxManifestBytes)
+				return json{ { "manifestNote", "the manifest is larger than 1 MiB; read it from manifestPath" } };
+			std::ifstream file(path, std::ios::binary);
+			json          manifest = json::parse(file, nullptr, false);
+			if (!manifest.is_object())
+				return json{ { "manifestNote", "the manifest is not a JSON object; read it from manifestPath" } };
+			manifest["timeScale"] = a_run.timeScale;
+			return json{ { "manifest", std::move(manifest) } };
+		}
+
+		json BurstStatus(const json& a_args)
+		{
+			const auto id = a_args.find("runId");
+			if (id == a_args.end() || !id->is_number_integer() || id->get<std::int64_t>() < 1)
+				throw ToolError(400, "capture status requires 'runId', the run a burst returned");
+			BurstRun run;
+			{
+				const std::lock_guard lock(burstMutex);
+				const auto            found = bursts.find(id->get<std::uint64_t>());
+				if (found == bursts.end())
+					throw ToolError(404, std::format("no burst with runId {}", id->get<std::int64_t>()));
+				RefreshBurst(found->second);
+				run = found->second;
+			}
+			json out = CaptureBurstLogic::StatusJson(run.state);
+			out["runId"] = run.runId;
+			out["requestId"] = run.requestId;
+			out["provider"] = run.provider;
+			out["outputDir"] = run.outputDir;
+			out["prefix"] = run.prefix;
+			out["count"] = run.count;
+			out["everyNFrames"] = run.everyNFrames;
+			out["timeScale"] = run.timeScale;
+			if (run.providerRunId)
+				out["providerRunId"] = *run.providerRunId;
+			out["elapsedMs"] = duration_cast<milliseconds>(steady_clock::now() - run.started).count();
+			if (BurstRunning(run))
+				out["written"] = CountWrittenFrames(run);
+			else if (run.state.state == CaptureBurstLogic::State::kDone && !run.state.manifestPath.empty())
+				out.update(ReadManifest(run));
+			return out;
 		}
 
 		json Native(const json& a_args)
@@ -1156,28 +1430,29 @@ namespace dvb::tools::capture
 			return json{ { "extensions", std::move(extensions) } };
 		}
 
+		auto action = ReadString(a_args, "action", "capture");
+		if (action == "screenshot")
+			action = "capture";
+		if (action == "status")
+			return state_->BurstStatus(a_args);
+		if (action == "burst")
+			return state_->StartBurst(a_args, a_context);
+		if (action != "capture")
+			throw ToolError(400, std::format(
+									 "unknown action '{}' (capture|burst|status)", action));
+
 		ValidateCaptureRequest(a_args);
 		if (kind == "native")
 			return state_->Native(a_args);
 		if (kind == "auto")
 		{
-			const auto providers = ToolExtensions::Keys("capture");
-			if (providers.size() == 1)
-				return state_->Provider(providers.front(), a_args, a_context);
-			if (providers.empty())
-			{
-				if (a_args.value("allowNative", false))
-					return state_->Native(a_args);
-				throw ToolError(404,
-					"no capture provider is registered; pass kind='native' or allowNative=true "
-					"to opt into the inconclusive vanilla fallback");
-			}
-			std::string names;
-			for (const auto& provider : providers)
-				names += (names.empty() ? "" : ", ") + provider;
-			throw ToolError(400, std::format(
-									 "multiple capture providers are registered ({}); pass an explicit kind",
-									 names));
+			if (const auto sole = SoleProvider(ToolExtensions::Keys("capture")))
+				return state_->Provider(*sole, a_args, a_context);
+			if (a_args.value("allowNative", false))
+				return state_->Native(a_args);
+			throw ToolError(404,
+				"no capture provider is registered; pass kind='native' or allowNative=true "
+				"to opt into the inconclusive vanilla fallback");
 		}
 		return state_->Provider(ReadString(a_args, "kind"), a_args, a_context);
 	}
@@ -1294,7 +1569,20 @@ namespace dvb::tools::capture
 			"and requestId, must not overwrite it, and may publish capture.ready with the same "
 			"requestId. Success requires an exclusive-open, stable, decodable file, not an event "
 			"alone. Optional golden/threshold/regions use the existing SSIM implementation; callers "
-			"must reject an inconclusive result even when passed=true.";
+			"must reject an inconclusive result even when passed=true. "
+			"action='burst' takes a frame-locked PNG sequence through the registered provider, never "
+			"the native fallback: 'count' (1..240) frames, one every 'everyNFrames' presented "
+			"engine frames (default 1), named <checkpointId>_0000.png and so on under the capture "
+			"directory, optional 'subrect' {x,y,w,h} in 0..1 UV and 'excludeUi' (default true); "
+			"'scale' is refused. It returns at once with { queued, runId, requestId, outputDir, "
+			"prefix, manifestPath, timeoutMs, timeScale } and is allowed at a non-1 time scale; "
+			"one burst runs at a time (409). action='status' with 'runId' reports { state (running "
+			"| done | failed | timeout), captured, written, dropped, width, height, uiExcluded, "
+			"elapsedMs }; while running 'written' counts the files so far, and when done the "
+			"provider's manifest is inlined under 'manifest' with the burst's 'timeScale' added. "
+			"Frames the provider cannot keep up with are dropped and counted, never waited for. "
+			"A burst unfinished after timeoutMs (default 5 s plus 500 ms per presented frame) "
+			"reports timeout, and a ready event arriving later still turns it to done.";
 		descriptor.readOnly = false;
 		json kinds = json::array({ "auto", "native", "providers", "extensions" });
 		for (const auto& provider : ToolExtensions::Keys("capture"))
@@ -1308,6 +1596,13 @@ namespace dvb::tools::capture
 											  { "description", "auto | native | providers | extensions | registered provider key" } } },
 								{ "checkpointId", json{ { "type", "string" },
 													  { "description", "required for capture actions; portable single-segment artifact stem" } } },
+								{ "action", json{ { "type", "string" }, { "enum", json::array({ "capture", "screenshot", "burst", "status" }) }, { "default", "capture" },
+												{ "description", "capture (one frame) | burst (a PNG sequence through the provider) | status (a burst's progress, by runId)" } } },
+								{ "count", json{ { "type", "integer" }, { "minimum", 1 }, { "maximum", CaptureBurstLogic::kMaxCount },
+											   { "description", "burst: frames to capture (required)" } } },
+								{ "everyNFrames", json{ { "type", "integer" }, { "minimum", 1 }, { "maximum", CaptureBurstLogic::kMaxEveryNFrames },
+													 { "description", "burst: capture every Nth presented engine frame (default 1); not game time" } } },
+								{ "runId", json{ { "type", "integer" }, { "description", "status: the runId a burst returned" } } },
 								{ "recording", json{ { "type", "string" }, { "default", "adhoc" } } },
 								{ "variant", json{ { "type", "string" }, { "default", "default" } } },
 								{ "allowNative", json{ { "type", "boolean" }, { "default", false } } },
@@ -1317,7 +1612,7 @@ namespace dvb::tools::capture
 								{ "cleanup", json{ { "type", "boolean" }, { "default", false },
 												 { "description", "accepted for upstream compatibility; native relocation always leaves one canonical artifact" } } },
 								{ "timeoutMs", json{ { "type", "integer" }, { "minimum", 1 }, { "maximum", 60000 }, { "default", CaptureConfiguration{}.timeout.count() },
-												   { "description", std::format("capture wait bound in ms; default is captureTimeoutMs ({} unless configured)", kDefaultCaptureTimeoutMs) } } },
+												   { "description", std::format("capture wait bound in ms; default is captureTimeoutMs ({} unless configured); burst: up to 600000, default grows with the frames", kDefaultCaptureTimeoutMs) } } },
 								{ "pollMs", json{ { "type", "integer" }, { "minimum", 10 }, { "maximum", 1000 } } },
 								{ "subrect", json{ { "type", "object" },
 												 { "description", "provider request {x,y,w,h} in normalized 0..1 UV" } } },

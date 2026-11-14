@@ -47,6 +47,9 @@ namespace dvb::tools::capture
 		// Best-effort enrichment captured after the image is complete.
 		std::function<json()> sceneSnapshot;
 		std::function<int()>  currentFrame;
+
+		// The engine time multiplier a burst reports; empty means 1.
+		std::function<float()> timeScale;
 	};
 
 	class CaptureService : public std::enable_shared_from_this<CaptureService>

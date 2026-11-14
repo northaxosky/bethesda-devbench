@@ -358,6 +358,7 @@ target("devbench-tests", function()
         "tests/CameraFrameLogic_test.cpp",
         "tests/InspectLogic_test.cpp",
         "tests/CaptureTool_test.cpp",
+        "tests/CaptureBurstLogic_test.cpp",
         "tests/RestTool_test.cpp",
         "tests/Json_test.cpp",
         "tests/Notices_test.cpp",
