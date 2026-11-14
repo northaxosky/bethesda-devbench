@@ -307,6 +307,11 @@ TEST_CASE("replay accepts runtime FO4 null form identity fields")
 			{ "tMs", 52 },
 		},
 	});
+	auto later = document.at("steps")[0];
+	later["atMs"] = 152;
+	document["steps"].push_back(std::move(later));
+	document["meta"]["checkpoints"] =
+		json::array({ json{ { "id", "cp" }, { "atMs", 100 } } });
 	const auto file = store.WriteUnique(document);
 
 	ToolRegistry registry;
@@ -315,6 +320,11 @@ TEST_CASE("replay accepts runtime FO4 null form identity fields")
 		Descriptor("console"),
 		[](const json&, const ToolContext&) {
 			return json{ { "queued", true } };
+		});
+	registry.Register(
+		Descriptor("capture"),
+		[](const json&, const ToolContext&) {
+			return json::object();
 		});
 	registry.Register(
 		Descriptor("inspect", true),
@@ -348,6 +358,7 @@ TEST_CASE("replay accepts runtime FO4 null form identity fields")
 			{ "action", "replay" },
 			{ "file", file },
 			{ "restoreScene", false },
+			{ "settleMs", 0 },
 			{ "async", true },
 		},
 		ToolContext{});
@@ -366,14 +377,15 @@ TEST_CASE("replay accepts runtime FO4 null form identity fields")
 	}
 	CHECK(status.at("done").get<bool>());
 	CHECK(status.at("result").at("ok") == true);
-	// The recorded clock survives planning.
-	std::optional<json> poseStep;
+	// A checkpoint is captured between the poses recorded around it.
+	std::vector<std::string> order;
 	for (const auto& step : status.at("result").at("results"))
 		if (step.at("kind") == "pose")
-			poseStep = step;
-	CHECK(poseStep.has_value());
-	if (poseStep)
-		CHECK(poseStep->value("atMs", -1) == 52);
+			order.push_back(std::format("pose@{}", step.value("atMs", -1)));
+		else if (step.value("tool", std::string{}) == "capture")
+			order.push_back("capture");
+	const std::vector<std::string> expected{ "pose@52", "capture", "pose@152" };
+	CHECK(order == expected);
 	CHECK(status.at("result")
 		      .at("results")[0]
 		      .at("expected")

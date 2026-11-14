@@ -292,9 +292,9 @@ namespace dvb::tools::recording
 				static_cast<std::int32_t>(gridYValue));
 		}
 
-		std::optional<std::int64_t> EventTime(const json& a_event)
+		std::optional<std::int64_t> TimeField(const json& a_event, const char* a_key)
 		{
-			const auto it = a_event.find("tMs");
+			const auto it = a_event.find(a_key);
 			if (it == a_event.end() ||
 				(!it->is_number_integer() && !it->is_number_unsigned()))
 				return std::nullopt;
@@ -1441,7 +1441,8 @@ namespace dvb::tools::recording
 			std::size_t            order = 0;
 			for (const auto& step : document.at("steps"))
 			{
-				if (const auto at = EventTime(step))
+				// Recorded steps carry atMs; events carry tMs.
+				if (const auto at = TimeField(step, "atMs"))
 				{
 					auto clean = step;
 					if (!clean.contains("pose"))
@@ -1461,7 +1462,7 @@ namespace dvb::tools::recording
 			std::map<std::string, std::int64_t> recentGameActions;
 			for (const auto& event : activityEvents)
 			{
-				const auto at = EventTime(event);
+				const auto at = TimeField(event, "tMs");
 				if (!at)
 					continue;
 				const auto kind = event.value("kind", std::string{});
@@ -1585,7 +1586,7 @@ namespace dvb::tools::recording
 					unsupported.push_back(event);
 			}
 			for (const auto& event : keyboardEvents)
-				if (const auto at = EventTime(event))
+				if (const auto at = TimeField(event, "tMs"))
 					timeline.push_back({
 						*at,
 						order++,
@@ -1701,15 +1702,15 @@ namespace dvb::tools::recording
 							steps.push_back(json{ { "wait", wait } });
 					}
 				}
-				const auto timelineEnd =
-					timeline.empty() ? std::int64_t{ 0 } : timeline.back().atMs;
-				const auto trackedDuration =
-					trackedPlan.value("durationMs", std::int64_t{ 0 });
-				if (trackedDuration > timelineEnd)
-					steps.push_back(json{
-						{ "wait", trackedDuration - timelineEnd },
-					});
 			}
+			const auto timelineEnd =
+				timeline.empty() ? std::int64_t{ 0 } : timeline.back().atMs;
+			const auto trackedDuration =
+				trackedPlan.value("durationMs", std::int64_t{ 0 });
+			if (trackedDuration > timelineEnd)
+				steps.push_back(json{
+					{ "wait", trackedDuration - timelineEnd },
+				});
 
 			if (steps.size() > kMaximumTrajectorySamples)
 				throw ToolError(
