@@ -68,7 +68,7 @@
           "readOnly": false
         },
         {
-          "description": "Read game/devbench state. health is answered off the game thread and reports identity plus queued main-thread task health. state reports lifecycle, menu, and real player readiness. vm reports lock-protected Papyrus collection sizes and state. player reports native identity, equipment, and actor values. scene reports cell/worldspace/location/current scene, position, time, and weather. mods reports the final full/light load order after gameDataReady. inventory reads a player or container inventory; quests reads native journal objectives; effects reads an actor's active-effect list; refs resolves, selects, or enumerates loaded forms (optional model filter: base-object mesh path substring); lights reads the renderer's light lists (scope=scene, nearest the player first; radius and limit apply) or the NiLights under a reference's 3D (scope=ref, default the player, or formId/selected); registrants reports the existing HostApi consumer/registration ledger. extensions lists consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions.",
+          "description": "Read game/devbench state. health is answered off the game thread and reports identity plus queued main-thread task health. state reports lifecycle, menu, and real player readiness. vm reports lock-protected Papyrus collection sizes and state. player reports native identity, equipment, and actor values. scene reports cell/worldspace/location/current scene, position, time, and weather. mods reports the final full/light load order after gameDataReady. inventory reads a player or container inventory; quests reads native journal objectives; effects reads an actor's active-effect list; refs resolves, selects, or enumerates loaded forms (optional model filter: base-object mesh path substring); lights reads the renderer's light lists (scope=scene, nearest the player first; radius and limit apply) or the NiLights under a reference's 3D (scope=ref, default the player, or formId/selected); registrants reports the existing HostApi consumer/registration ledger. extensions lists consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions, and their replies carry the 'source' the extension declares (default 'extension'). draws, the per-frame draw statistics (reset:true starts a new counting window), is provided by a renderer plugin that registers it.",
           "inputSchema": {
             "additionalProperties": true,
             "properties": {
@@ -116,6 +116,10 @@
                 "description": "refs/lights-scene radius from the player; 0 scans the loaded grid or applies no limit",
                 "minimum": 0,
                 "type": "number"
+              },
+              "reset": {
+                "description": "draws: begin a new counting window after this reading",
+                "type": "boolean"
               },
               "scope": {
                 "description": "lights only: ref (default) reads one reference's 3D; scene lists the renderer's lights",
@@ -529,7 +533,7 @@
               },
               "interpolate": {
                 "default": true,
-                "description": "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample",
+                "description": "replay: drive recorded poses per frame on the recorded clock (needs a pose driver), holding still during non-pose steps; false teleports once per sample",
                 "type": "boolean"
               },
               "intervalMs": {
@@ -803,10 +807,21 @@
           "readOnly": false
         },
         {
-          "description": "Capture a completed decodable screenshot with per-request correlation. kind='auto' uses the sole registered capture extension, refuses ambiguity, and only uses the vanilla MenuControls queue when allowNative=true. kind='native' is always degraded and inconclusive for visual regression because UI exclusion and subrect guarantees are unavailable; its completed screenshot is moved into the configured capture directory before publication so RootBuilder cleanup cannot invalidate the result. kind='providers' lists keys; kind='extensions' includes descriptors; any other kind names a provider. Providers receive absolute forward-slash outputPath and requestId, must not overwrite it, and may publish capture.ready with the same requestId. Success requires an exclusive-open, stable, decodable file, not an event alone. Optional golden/threshold/regions use the existing SSIM implementation; callers must reject an inconclusive result even when passed=true.",
+          "description": "Capture a completed decodable screenshot with per-request correlation. kind='auto' uses the sole registered capture extension, refuses ambiguity, and only uses the vanilla MenuControls queue when allowNative=true. kind='native' is always degraded and inconclusive for visual regression because UI exclusion and subrect guarantees are unavailable; its completed screenshot is moved into the configured capture directory before publication so RootBuilder cleanup cannot invalidate the result. kind='providers' lists keys; kind='extensions' includes descriptors; any other kind names a provider. Providers receive absolute forward-slash outputPath and requestId, must not overwrite it, and may publish capture.ready with the same requestId. Success requires an exclusive-open, stable, decodable file, not an event alone. Optional golden/threshold/regions use the existing SSIM implementation; callers must reject an inconclusive result even when passed=true. action='burst' takes a frame-locked PNG sequence through the registered provider, never the native fallback: 'count' (1..240) frames, one every 'everyNFrames' presented engine frames (default 1), named <checkpointId>_0000.png and so on under the capture directory, optional 'subrect' {x,y,w,h} in 0..1 UV and 'excludeUi' (default true); 'scale' is refused. It returns at once with { queued, runId, requestId, outputDir, prefix, manifestPath, timeoutMs, timeScale } and is allowed at a non-1 time scale; one burst runs at a time (409). action='status' with 'runId' reports { state (running | done | failed | timeout), captured, written, dropped, width, height, uiExcluded, elapsedMs }; while running 'written' counts the files so far, and when done the provider's manifest is inlined under 'manifest' with the burst's 'timeScale' added. Frames the provider cannot keep up with are dropped and counted, never waited for. A burst unfinished after timeoutMs (default 5 s plus 500 ms per presented frame) reports timeout, and a ready event arriving later still turns it to done.",
           "inputSchema": {
             "additionalProperties": true,
             "properties": {
+              "action": {
+                "default": "capture",
+                "description": "capture (one frame) | burst (a PNG sequence through the provider) | status (a burst's progress, by runId)",
+                "enum": [
+                  "capture",
+                  "screenshot",
+                  "burst",
+                  "status"
+                ],
+                "type": "string"
+              },
               "allowNative": {
                 "default": false,
                 "type": "boolean"
@@ -819,6 +834,18 @@
                 "default": false,
                 "description": "accepted for upstream compatibility; native relocation always leaves one canonical artifact",
                 "type": "boolean"
+              },
+              "count": {
+                "description": "burst: frames to capture (required)",
+                "maximum": 240,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "everyNFrames": {
+                "description": "burst: capture every Nth presented engine frame (default 1); not game time",
+                "maximum": 600,
+                "minimum": 1,
+                "type": "integer"
               },
               "excludeUi": {
                 "default": true,
@@ -855,6 +882,10 @@
                 "maxItems": 64,
                 "type": "array"
               },
+              "runId": {
+                "description": "status: the runId a burst returned",
+                "type": "integer"
+              },
               "subrect": {
                 "description": "provider request {x,y,w,h} in normalized 0..1 UV",
                 "type": "object"
@@ -867,7 +898,7 @@
               },
               "timeoutMs": {
                 "default": 6000,
-                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured)",
+                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); burst: up to 600000, default grows with the frames",
                 "maximum": 60000,
                 "minimum": 1,
                 "type": "integer"
@@ -1002,7 +1033,7 @@
           "readOnly": false
         },
         {
-          "description": "Read game/devbench state. health is answered off the game thread and reports identity plus queued main-thread task health. state reports lifecycle, menu, and real player readiness. vm reports lock-protected Papyrus collection sizes and state. player reports native identity, equipment, and actor values. scene reports cell/worldspace/location/current scene, position, time, and weather. mods reports the final full/light load order after gameDataReady. inventory reads a player or container inventory; quests reads native journal objectives; effects reads an actor's active-effect list; refs resolves, selects, or enumerates loaded forms (optional model filter: base-object mesh path substring); lights reads the renderer's light lists (scope=scene, nearest the player first; radius and limit apply) or the NiLights under a reference's 3D (scope=ref, default the player, or formId/selected); registrants reports the existing HostApi consumer/registration ledger. extensions lists consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions.",
+          "description": "Read game/devbench state. health is answered off the game thread and reports identity plus queued main-thread task health. state reports lifecycle, menu, and real player readiness. vm reports lock-protected Papyrus collection sizes and state. player reports native identity, equipment, and actor values. scene reports cell/worldspace/location/current scene, position, time, and weather. mods reports the final full/light load order after gameDataReady. inventory reads a player or container inventory; quests reads native journal objectives; effects reads an actor's active-effect list; refs resolves, selects, or enumerates loaded forms (optional model filter: base-object mesh path substring); lights reads the renderer's light lists (scope=scene, nearest the player first; radius and limit apply) or the NiLights under a reference's 3D (scope=ref, default the player, or formId/selected); registrants reports the existing HostApi consumer/registration ledger. extensions lists consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions, and their replies carry the 'source' the extension declares (default 'extension'). draws, the per-frame draw statistics (reset:true starts a new counting window), is provided by a renderer plugin that registers it.",
           "inputSchema": {
             "additionalProperties": true,
             "properties": {
@@ -1050,6 +1081,10 @@
                 "description": "refs/lights-scene radius from the player; 0 scans the loaded grid or applies no limit",
                 "minimum": 0,
                 "type": "number"
+              },
+              "reset": {
+                "description": "draws: begin a new counting window after this reading",
+                "type": "boolean"
               },
               "scope": {
                 "description": "lights only: ref (default) reads one reference's 3D; scene lists the renderer's lights",
@@ -1463,7 +1498,7 @@
               },
               "interpolate": {
                 "default": true,
-                "description": "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample",
+                "description": "replay: drive recorded poses per frame on the recorded clock (needs a pose driver), holding still during non-pose steps; false teleports once per sample",
                 "type": "boolean"
               },
               "intervalMs": {
@@ -1737,10 +1772,21 @@
           "readOnly": false
         },
         {
-          "description": "Capture a completed decodable screenshot with per-request correlation. kind='auto' uses the sole registered capture extension, refuses ambiguity, and only uses the vanilla MenuControls queue when allowNative=true. kind='native' is always degraded and inconclusive for visual regression because UI exclusion and subrect guarantees are unavailable; its completed screenshot is moved into the configured capture directory before publication so RootBuilder cleanup cannot invalidate the result. kind='providers' lists keys; kind='extensions' includes descriptors; any other kind names a provider. Providers receive absolute forward-slash outputPath and requestId, must not overwrite it, and may publish capture.ready with the same requestId. Success requires an exclusive-open, stable, decodable file, not an event alone. Optional golden/threshold/regions use the existing SSIM implementation; callers must reject an inconclusive result even when passed=true.",
+          "description": "Capture a completed decodable screenshot with per-request correlation. kind='auto' uses the sole registered capture extension, refuses ambiguity, and only uses the vanilla MenuControls queue when allowNative=true. kind='native' is always degraded and inconclusive for visual regression because UI exclusion and subrect guarantees are unavailable; its completed screenshot is moved into the configured capture directory before publication so RootBuilder cleanup cannot invalidate the result. kind='providers' lists keys; kind='extensions' includes descriptors; any other kind names a provider. Providers receive absolute forward-slash outputPath and requestId, must not overwrite it, and may publish capture.ready with the same requestId. Success requires an exclusive-open, stable, decodable file, not an event alone. Optional golden/threshold/regions use the existing SSIM implementation; callers must reject an inconclusive result even when passed=true. action='burst' takes a frame-locked PNG sequence through the registered provider, never the native fallback: 'count' (1..240) frames, one every 'everyNFrames' presented engine frames (default 1), named <checkpointId>_0000.png and so on under the capture directory, optional 'subrect' {x,y,w,h} in 0..1 UV and 'excludeUi' (default true); 'scale' is refused. It returns at once with { queued, runId, requestId, outputDir, prefix, manifestPath, timeoutMs, timeScale } and is allowed at a non-1 time scale; one burst runs at a time (409). action='status' with 'runId' reports { state (running | done | failed | timeout), captured, written, dropped, width, height, uiExcluded, elapsedMs }; while running 'written' counts the files so far, and when done the provider's manifest is inlined under 'manifest' with the burst's 'timeScale' added. Frames the provider cannot keep up with are dropped and counted, never waited for. A burst unfinished after timeoutMs (default 5 s plus 500 ms per presented frame) reports timeout, and a ready event arriving later still turns it to done.",
           "inputSchema": {
             "additionalProperties": true,
             "properties": {
+              "action": {
+                "default": "capture",
+                "description": "capture (one frame) | burst (a PNG sequence through the provider) | status (a burst's progress, by runId)",
+                "enum": [
+                  "capture",
+                  "screenshot",
+                  "burst",
+                  "status"
+                ],
+                "type": "string"
+              },
               "allowNative": {
                 "default": false,
                 "type": "boolean"
@@ -1753,6 +1799,18 @@
                 "default": false,
                 "description": "accepted for upstream compatibility; native relocation always leaves one canonical artifact",
                 "type": "boolean"
+              },
+              "count": {
+                "description": "burst: frames to capture (required)",
+                "maximum": 240,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "everyNFrames": {
+                "description": "burst: capture every Nth presented engine frame (default 1); not game time",
+                "maximum": 600,
+                "minimum": 1,
+                "type": "integer"
               },
               "excludeUi": {
                 "default": true,
@@ -1789,6 +1847,10 @@
                 "maxItems": 64,
                 "type": "array"
               },
+              "runId": {
+                "description": "status: the runId a burst returned",
+                "type": "integer"
+              },
               "subrect": {
                 "description": "provider request {x,y,w,h} in normalized 0..1 UV",
                 "type": "object"
@@ -1801,7 +1863,7 @@
               },
               "timeoutMs": {
                 "default": 6000,
-                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured)",
+                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); burst: up to 600000, default grows with the frames",
                 "maximum": 60000,
                 "minimum": 1,
                 "type": "integer"
@@ -1935,7 +1997,7 @@
           "readOnly": false
         },
         {
-          "description": "Read game/devbench state. health is answered off the game thread and reports identity plus queued main-thread task health. state reports lifecycle, menu, and real player readiness. vm reports lock-protected Papyrus collection sizes and state. player reports native identity, equipment, and actor values. scene reports cell/worldspace/location/current scene, position, time, and weather. mods reports the final full/light load order after gameDataReady. inventory reads a player or container inventory; quests reads native journal objectives; effects reads an actor's active-effect list; refs resolves, selects, or enumerates loaded forms (optional model filter: base-object mesh path substring); lights reads the renderer's light lists (scope=scene, nearest the player first; radius and limit apply) or the NiLights under a reference's 3D (scope=ref, default the player, or formId/selected); registrants reports the existing HostApi consumer/registration ledger. extensions lists consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions.",
+          "description": "Read game/devbench state. health is answered off the game thread and reports identity plus queued main-thread task health. state reports lifecycle, menu, and real player readiness. vm reports lock-protected Papyrus collection sizes and state. player reports native identity, equipment, and actor values. scene reports cell/worldspace/location/current scene, position, time, and weather. mods reports the final full/light load order after gameDataReady. inventory reads a player or container inventory; quests reads native journal objectives; effects reads an actor's active-effect list; refs resolves, selects, or enumerates loaded forms (optional model filter: base-object mesh path substring); lights reads the renderer's light lists (scope=scene, nearest the player first; radius and limit apply) or the NiLights under a reference's 3D (scope=ref, default the player, or formId/selected); registrants reports the existing HostApi consumer/registration ledger. extensions lists consumer-registered inspect kinds; registered kinds dispatch through ToolExtensions, and their replies carry the 'source' the extension declares (default 'extension'). draws, the per-frame draw statistics (reset:true starts a new counting window), is provided by a renderer plugin that registers it.",
           "inputSchema": {
             "additionalProperties": true,
             "properties": {
@@ -1983,6 +2045,10 @@
                 "description": "refs/lights-scene radius from the player; 0 scans the loaded grid or applies no limit",
                 "minimum": 0,
                 "type": "number"
+              },
+              "reset": {
+                "description": "draws: begin a new counting window after this reading",
+                "type": "boolean"
               },
               "scope": {
                 "description": "lights only: ref (default) reads one reference's 3D; scene lists the renderer's lights",
@@ -2397,7 +2463,7 @@
               },
               "interpolate": {
                 "default": true,
-                "description": "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample",
+                "description": "replay: drive recorded poses per frame on the recorded clock (needs a pose driver), holding still during non-pose steps; false teleports once per sample",
                 "type": "boolean"
               },
               "intervalMs": {
@@ -2671,10 +2737,21 @@
           "readOnly": false
         },
         {
-          "description": "Capture a completed decodable screenshot with per-request correlation. kind='auto' uses the sole registered capture extension, refuses ambiguity, and only uses the vanilla MenuControls queue when allowNative=true. kind='native' is always degraded and inconclusive for visual regression because UI exclusion and subrect guarantees are unavailable; its completed screenshot is moved into the configured capture directory before publication so RootBuilder cleanup cannot invalidate the result. kind='providers' lists keys; kind='extensions' includes descriptors; any other kind names a provider. Providers receive absolute forward-slash outputPath and requestId, must not overwrite it, and may publish capture.ready with the same requestId. Success requires an exclusive-open, stable, decodable file, not an event alone. Optional golden/threshold/regions use the existing SSIM implementation; callers must reject an inconclusive result even when passed=true.",
+          "description": "Capture a completed decodable screenshot with per-request correlation. kind='auto' uses the sole registered capture extension, refuses ambiguity, and only uses the vanilla MenuControls queue when allowNative=true. kind='native' is always degraded and inconclusive for visual regression because UI exclusion and subrect guarantees are unavailable; its completed screenshot is moved into the configured capture directory before publication so RootBuilder cleanup cannot invalidate the result. kind='providers' lists keys; kind='extensions' includes descriptors; any other kind names a provider. Providers receive absolute forward-slash outputPath and requestId, must not overwrite it, and may publish capture.ready with the same requestId. Success requires an exclusive-open, stable, decodable file, not an event alone. Optional golden/threshold/regions use the existing SSIM implementation; callers must reject an inconclusive result even when passed=true. action='burst' takes a frame-locked PNG sequence through the registered provider, never the native fallback: 'count' (1..240) frames, one every 'everyNFrames' presented engine frames (default 1), named <checkpointId>_0000.png and so on under the capture directory, optional 'subrect' {x,y,w,h} in 0..1 UV and 'excludeUi' (default true); 'scale' is refused. It returns at once with { queued, runId, requestId, outputDir, prefix, manifestPath, timeoutMs, timeScale } and is allowed at a non-1 time scale; one burst runs at a time (409). action='status' with 'runId' reports { state (running | done | failed | timeout), captured, written, dropped, width, height, uiExcluded, elapsedMs }; while running 'written' counts the files so far, and when done the provider's manifest is inlined under 'manifest' with the burst's 'timeScale' added. Frames the provider cannot keep up with are dropped and counted, never waited for. A burst unfinished after timeoutMs (default 5 s plus 500 ms per presented frame) reports timeout, and a ready event arriving later still turns it to done.",
           "inputSchema": {
             "additionalProperties": true,
             "properties": {
+              "action": {
+                "default": "capture",
+                "description": "capture (one frame) | burst (a PNG sequence through the provider) | status (a burst's progress, by runId)",
+                "enum": [
+                  "capture",
+                  "screenshot",
+                  "burst",
+                  "status"
+                ],
+                "type": "string"
+              },
               "allowNative": {
                 "default": false,
                 "type": "boolean"
@@ -2687,6 +2764,18 @@
                 "default": false,
                 "description": "accepted for upstream compatibility; native relocation always leaves one canonical artifact",
                 "type": "boolean"
+              },
+              "count": {
+                "description": "burst: frames to capture (required)",
+                "maximum": 240,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "everyNFrames": {
+                "description": "burst: capture every Nth presented engine frame (default 1); not game time",
+                "maximum": 600,
+                "minimum": 1,
+                "type": "integer"
               },
               "excludeUi": {
                 "default": true,
@@ -2723,6 +2812,10 @@
                 "maxItems": 64,
                 "type": "array"
               },
+              "runId": {
+                "description": "status: the runId a burst returned",
+                "type": "integer"
+              },
               "subrect": {
                 "description": "provider request {x,y,w,h} in normalized 0..1 UV",
                 "type": "object"
@@ -2735,7 +2828,7 @@
               },
               "timeoutMs": {
                 "default": 6000,
-                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured)",
+                "description": "capture wait bound in ms; default is captureTimeoutMs (6000 unless configured); burst: up to 600000, default grows with the frames",
                 "maximum": 60000,
                 "minimum": 1,
                 "type": "integer"
