@@ -5,6 +5,7 @@
 #include "game/fallout4/Runtime.h"
 #include "game/fallout4/input/InputPollHook.h"
 #include "game/fallout4/input/MousePointer.h"
+#include "tools/input/VirtualKey.h"
 
 #include <atomic>
 #include <cstddef>
@@ -28,10 +29,11 @@ namespace dvb::fallout4
 			void(void*, std::int32_t, std::int32_t, std::uint32_t, float, float);
 
 		// Poll ID 2268454 diffs the key bytes at +0x70; read only, never fake them.
-		bool PhysicalKeyDown(const RE::BSInputDevice* a_device, std::uint16_t a_scancode)
+		// The table is indexed by virtual-key code.
+		bool PhysicalKeyDown(const RE::BSInputDevice* a_device, std::uint16_t a_virtualKey)
 		{
 			return *(reinterpret_cast<const std::uint8_t*>(a_device) +
-					   kKeyboardCurrentStateOffset + a_scancode) != 0;
+					   kKeyboardCurrentStateOffset + a_virtualKey) != 0;
 		}
 
 		void* InputQueue()
@@ -114,19 +116,21 @@ namespace dvb::fallout4
 					return;
 				for (const auto& event : events)
 				{
-					const auto button = tools::input::EngineButtonOf(event.code);
-					const auto device = DeviceFor(button.device);
-					// A physical key sends its own events; do not double or contradict them.
-					if (!device || (button.device == tools::input::EngineDevice::kKeyboard &&
-									   PhysicalKeyDown(device, event.code)))
+					const auto button = tools::input::VirtualKeyEngineButtonOf(event.code);
+					if (!button)
 						continue;
-					if (!AppendButton(queue, *device, button.id, event.value, event.heldSecs))
+					const auto device = DeviceFor(button->device);
+					// A physical key sends its own events; do not double or contradict them.
+					if (!device || (button->device == tools::input::EngineDevice::kKeyboard &&
+									   PhysicalKeyDown(device, static_cast<std::uint16_t>(button->id))))
+						continue;
+					if (!AppendButton(queue, *device, button->id, event.value, event.heldSecs))
 					{
-						REX::WARN("devbench: input event pool full; dropped button {}", button.id);
+						REX::WARN("devbench: input event pool full; dropped button {}", button->id);
 						continue;
 					}
 					if (event.value == 0.0F || event.heldSecs == 0.0F)
-						LogEdge(queue, button.id, event.value != 0.0F);
+						LogEdge(queue, button->id, event.value != 0.0F);
 				}
 			}
 
@@ -166,9 +170,17 @@ namespace dvb::fallout4
 					"Fallout 4 BSInputDeviceManager is unavailable"
 				};
 			}
-			const auto button = tools::input::EngineButtonOf(a_command.key.scancode);
-			const bool mouse = button.device == tools::input::EngineDevice::kMouse;
-			const auto device = DeviceFor(button.device);
+			const auto button = tools::input::VirtualKeyEngineButtonOf(a_command.key.scancode);
+			if (!button)
+			{
+				return {
+					DispatchStatus::kFailed, -1, false,
+					std::format("key '{}' has no Fallout 4 virtual-key code; it was not injected",
+						a_command.key.name)
+				};
+			}
+			const bool mouse = button->device == tools::input::EngineDevice::kMouse;
+			const auto device = DeviceFor(button->device);
 			if (!device)
 			{
 				return {
@@ -179,7 +191,7 @@ namespace dvb::fallout4
 			}
 
 			// A mouse button has no such byte table and is never checked.
-			const bool physicalDown = !mouse && PhysicalKeyDown(device, a_command.key.scancode);
+			const bool physicalDown = !mouse && PhysicalKeyDown(device, static_cast<std::uint16_t>(button->id));
 			if (a_command.down && physicalDown)
 			{
 				return {
@@ -295,6 +307,7 @@ namespace dvb::fallout4
 					}
 					return DispatchButton(*locked, std::move(a_command));
 				},
+				.engineButton = &tools::input::VirtualKeyEngineButtonOf,
 				.pointerStatus = &MousePointerStatus,
 				.pointerMove = &MoveMousePointer,
 			},

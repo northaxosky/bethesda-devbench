@@ -308,13 +308,9 @@ namespace dvb::tools::input
 	EngineButton EngineButtonOf(std::uint16_t a_code)
 	{
 		if (a_code >= kMouseCodeBase)
-			return { EngineDevice::kMouse, static_cast<std::int32_t>(a_code - kMouseCodeBase) };
+			return { EngineDevice::kMouse, static_cast<std::int32_t>(a_code - kMouseCodeBase),
+				"mouseButton" };
 		return { EngineDevice::kKeyboard, static_cast<std::int32_t>(a_code) };
-	}
-
-	const char* CodeDomainOf(std::uint16_t a_code)
-	{
-		return a_code >= kMouseCodeBase ? "mouseButton" : "directInputScanCode";
 	}
 
 	const char* EngineDeviceName(EngineDevice a_device)

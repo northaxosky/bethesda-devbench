@@ -344,6 +344,7 @@ target("devbench-tests", function()
         "tests/PapyrusTool_test.cpp",
         "tests/KeyboardInputState_test.cpp",
         "tests/InputTool_test.cpp",
+        "tests/VirtualKey_test.cpp",
         "tests/StallWatchdog_test.cpp",
         "tests/EventAwaiter_test.cpp",
         "tests/ExtensionDescriptorRefresh_test.cpp",

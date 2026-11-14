@@ -104,18 +104,6 @@ namespace dvb::tools::input
 			return owner;
 		}
 
-		json KeyJson(const KeyboardKey& a_key)
-		{
-			const auto engine = EngineButtonOf(a_key.scancode);
-			return json{
-				{ "key", a_key.name },
-				{ "scancode", a_key.scancode },
-				{ "codeDomain", CodeDomainOf(a_key.scancode) },
-				{ "engineDevice", EngineDeviceName(engine.device) },
-				{ "engineId", engine.id },
-			};
-		}
-
 		constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kMouseButtons{ {
 			{ "left", "mouseLeft" },
 			{ "right", "mouseRight" },
@@ -263,6 +251,22 @@ namespace dvb::tools::input
 		{
 			const auto self = shared_from_this();
 			watchdog = std::thread([self] { self->WatchdogLoop(); });
+		}
+
+		json KeyJson(const KeyboardKey& a_key) const
+		{
+			json result{ { "key", a_key.name }, { "scancode", a_key.scancode } };
+			if (const auto engine = backend.EngineButtonFor(a_key.scancode))
+			{
+				result["codeDomain"] = engine->codeDomain;
+				result["engineDevice"] = EngineDeviceName(engine->device);
+				result["engineId"] = engine->id;
+			}
+			else
+			{
+				result["engineId"] = nullptr;
+			}
+			return result;
 		}
 
 		void RequireReady()
@@ -567,7 +571,7 @@ namespace dvb::tools::input
 								{ "mouseButtons",
 									json{
 										{ "codeBase", kMouseCodeBase },
-										{ "codeDomain", CodeDomainOf(kMouseCodeBase) },
+										{ "codeDomain", EngineButtonOf(kMouseCodeBase).codeDomain },
 										{ "engineDevice", EngineDeviceName(EngineDevice::kMouse) },
 										{ "keys", json::array({ "mouseLeft", "mouseRight", "mouseMiddle" }) },
 									} },

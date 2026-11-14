@@ -8,7 +8,7 @@
 
 namespace dvb::tools::input
 {
-	// Bethesda's PC keyboard devices report DirectInput scan codes.
+	// The tool's key codes are DirectInput scan codes; a backend translates them.
 	struct KeyboardKey
 	{
 		std::uint16_t scancode = 0;
@@ -34,11 +34,12 @@ namespace dvb::tools::input
 	{
 		EngineDevice device = EngineDevice::kKeyboard;
 		std::int32_t id = 0;
+		// "directInputScanCode", "virtualKey" or "mouseButton".
+		const char*  codeDomain = "directInputScanCode";
 	};
 
+	// Identity mapping: the engine id is the scan code.
 	EngineButton EngineButtonOf(std::uint16_t a_code);
-	// "directInputScanCode" or "mouseButton".
-	const char* CodeDomainOf(std::uint16_t a_code);
 	const char* EngineDeviceName(EngineDevice a_device);
 
 	// One button event the engine's poll emits for a synthetic key.
