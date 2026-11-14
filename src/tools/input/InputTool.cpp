@@ -4,6 +4,8 @@
 #include "tools/ToolPermissions.h"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <condition_variable>
 #include <limits>
 #include <mutex>
@@ -104,7 +106,36 @@ namespace dvb::tools::input
 
 		json KeyJson(const KeyboardKey& a_key)
 		{
-			return json{ { "key", a_key.name }, { "scancode", a_key.scancode } };
+			const auto engine = EngineButtonOf(a_key.scancode);
+			return json{
+				{ "key", a_key.name },
+				{ "scancode", a_key.scancode },
+				{ "codeDomain", CodeDomainOf(a_key.scancode) },
+				{ "engineDevice", EngineDeviceName(engine.device) },
+				{ "engineId", engine.id },
+			};
+		}
+
+		constexpr std::array<std::pair<std::string_view, std::string_view>, 3> kMouseButtons{ {
+			{ "left", "mouseLeft" },
+			{ "right", "mouseRight" },
+			{ "middle", "mouseMiddle" },
+		} };
+
+		constexpr double kMaxPointerCoordinate = 16384.0;
+
+		double PointerCoordinate(const json& a_args, std::string_view a_name)
+		{
+			const auto it = a_args.find(a_name);
+			if (it == a_args.end() || !it->is_number())
+				throw ToolError(400,
+					std::format("mouse move requires a numeric '{}' (client pixels)", a_name));
+			const auto value = it->get<double>();
+			if (!std::isfinite(value) || value < 0.0 || value > kMaxPointerCoordinate)
+				throw ToolError(400,
+					std::format("'{}' must be between 0 and {}", a_name,
+						static_cast<int>(kMaxPointerCoordinate)));
+			return value;
 		}
 
 		json ContractJson()
@@ -533,6 +564,21 @@ namespace dvb::tools::input
 								{ "maximumSequenceEvents", kMaximumSequenceEvents },
 								{ "maximumSequenceMs", kMaximumSequenceMs },
 								{ "keys", std::move(keys) },
+								{ "mouseButtons",
+									json{
+										{ "codeBase", kMouseCodeBase },
+										{ "codeDomain", CodeDomainOf(kMouseCodeBase) },
+										{ "engineDevice", EngineDeviceName(EngineDevice::kMouse) },
+										{ "keys", json::array({ "mouseLeft", "mouseRight", "mouseMiddle" }) },
+									} },
+							} },
+						{ "mouse",
+							json{
+								{ "actions",
+									json::array({ "move", "status", "down", "up", "tap", "click" }) },
+								{ "buttons", json::array({ "left", "right", "middle" }) },
+								{ "pointer", backend.pointerMove && backend.pointerStatus },
+								{ "coordinates", "game-window client pixels" },
 							} },
 					} },
 			};
@@ -1160,6 +1206,8 @@ namespace dvb::tools::input
 				};
 			}
 			const auto device = a_args.value("device", std::string("keyboard"));
+			if (device == "mouse")
+				return HandleMouse(action, a_args, a_context);
 			if (device != "keyboard")
 			{
 				if (std::ranges::find(state_->backend.nativeDevices, device) ==
@@ -1211,6 +1259,42 @@ namespace dvb::tools::input
 		}
 	}
 
+	json InputService::HandleMouse(
+		const std::string& a_action, const json& a_args, const ToolContext& a_context)
+	{
+		const auto& backend = state_->backend;
+		if (a_action == "status" || a_action == "move")
+		{
+			if (!backend.pointerStatus || !backend.pointerMove)
+				throw ToolError(503, backend.gameName + " mouse pointer is unavailable");
+			if (a_action == "status")
+				return backend.pointerStatus();
+			RequireToolPermission(
+				state_->allowControlActions, ToolPermission::kControlActions);
+			return backend.pointerMove(PointerPosition{
+				.x = PointerCoordinate(a_args, "x"),
+				.y = PointerCoordinate(a_args, "y"),
+			});
+		}
+
+		if (a_action != "down" && a_action != "up" && a_action != "tap" && a_action != "click")
+			throw ToolError(400,
+				std::format("unknown mouse action '{}' (status|move|down|up|tap|click)", a_action));
+		const auto button = a_args.value("button", std::string("left"));
+		const auto mapped = std::ranges::find(kMouseButtons, button, &decltype(kMouseButtons)::value_type::first);
+		if (mapped == kMouseButtons.end())
+			throw ToolError(400, "mouse 'button' must be left, right or middle");
+		// A mouse button is a lease on a mouse key code; click is a tap.
+		json keyed = a_args;
+		keyed.erase("button");
+		keyed["device"] = "keyboard";
+		keyed["key"] = mapped->second;
+		keyed["action"] = a_action == "click" ? "tap" : a_action;
+		json result = Handle(keyed, a_context);
+		result["device"] = "mouse";
+		return result;
+	}
+
 	void InputService::SetReady(bool a_ready) noexcept
 	{
 		state_->ready.store(a_ready, std::memory_order_release);
@@ -1253,7 +1337,7 @@ namespace dvb::tools::input
 	{
 		const InputBackend fallback;
 		const auto&       backend = a_backend ? *a_backend : fallback;
-		json              devices = json::array({ "keyboard" });
+		json              devices = json::array({ "keyboard", "mouse" });
 		for (const auto& device : backend.nativeDevices)
 			if (device != "keyboard")
 				devices.push_back(device);
@@ -1270,6 +1354,11 @@ namespace dvb::tools::input
 			"native work is generation-gated so cancelled, expired, or lifecycle-invalidated "
 			"downs cannot execute later. Releases remain leased and retry until native "
 			"acknowledgement. Physical keyboard state is observed but never modified. "
+			"Mouse buttons are keys too (mouseLeft/mouseRight/mouseMiddle, codes 256-258, injected "
+			"as mouse button events). device='mouse': 'down', 'up', 'tap' and 'click' (a tap) take "
+			"button left|right|middle (default left) and share the key leases; 'move' (x, y in "
+			"game-window client pixels) sets the engine's menu cursor and 'status' reports it, both "
+			"only where the adapter has a pointer; neither changes OS focus or the OS cursor. "
 			"Adapter-provided devices, when present, use the same permission and ownership surface.";
 		descriptor.inputSchema = json{
 			{ "type", "object" },
@@ -1280,7 +1369,7 @@ namespace dvb::tools::input
 							{ "type", "string" },
 							{ "enum",
 								json::array({ "capabilities", "status", "down", "up", "tap",
-									"sequence", "releaseAll" }) },
+									"click", "move", "sequence", "releaseAll" }) },
 							{ "default", "capabilities" },
 						} },
 					{ "device",
@@ -1296,10 +1385,21 @@ namespace dvb::tools::input
 									json{
 										{ "type", "integer" },
 										{ "minimum", 1 },
-										{ "maximum", 255 },
+										{ "maximum", kMouseCodeLast },
 									},
 								}) },
+							{ "description",
+								"down/up/tap: key name, DirectInput scan code (1-255), or mouse "
+								"button code (256-258 = mouseLeft / mouseRight / mouseMiddle)" },
 						} },
+					{ "button",
+						json{
+							{ "type", "string" },
+							{ "enum", json::array({ "left", "right", "middle" }) },
+							{ "description", "mouse down/up/tap/click: button (default left)" },
+						} },
+					{ "x", json{ { "type", "number" }, { "minimum", 0 }, { "description", "mouse move: client-pixel x" } } },
+					{ "y", json{ { "type", "number" }, { "minimum", 0 }, { "description", "mouse move: client-pixel y" } } },
 					{ "owner",
 						json{
 							{ "type", "string" },

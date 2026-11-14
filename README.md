@@ -22,6 +22,7 @@ The implementation targets upstream **v1.18.2**:
 `capture`, `record`, `recordings`, `wait`, `sleep`, `notice`, `mcp_bridge_setup`, and `ping`.
 Use MCP tool discovery or `GET /api/tools` for arguments and capabilities.
 `gfx` (Fallout 4) reads, sets and calls inside an open Scaleform menu.
+`input` also drives a `mouse` device: buttons through the key leases and, on Fallout 4, the menu cursor.
 Replies may carry `blockedBy`, plugin or agent `notices` (omit both with `noNotices: true`),
 and `warnings` naming unknown top-level keys.
 

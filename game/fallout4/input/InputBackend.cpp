@@ -3,6 +3,7 @@
 #include "GameState.h"
 #include "MainThread.h"
 #include "game/fallout4/Runtime.h"
+#include "game/fallout4/input/MousePointer.h"
 
 #include <atomic>
 #include <cstddef>
@@ -66,13 +67,16 @@ namespace dvb::fallout4
 					"Fallout 4 BSInputDeviceManager is unavailable"
 				};
 			}
-			const auto keyboard =
-				devices->devices[std::to_underlying(RE::INPUT_DEVICE::kKeyboard)];
-			if (!keyboard)
+			const auto button = tools::input::EngineButtonOf(a_command.key.scancode);
+			const bool mouse = button.device == tools::input::EngineDevice::kMouse;
+			const auto device = devices->devices[std::to_underlying(
+				mouse ? RE::INPUT_DEVICE::kMouse : RE::INPUT_DEVICE::kKeyboard)];
+			if (!device)
 			{
 				return {
 					DispatchStatus::kUnavailable, -1, false,
-					"Fallout 4 keyboard device is unavailable"
+					mouse ? "Fallout 4 mouse device is unavailable" :
+							"Fallout 4 keyboard device is unavailable"
 				};
 			}
 
@@ -80,9 +84,10 @@ namespace dvb::fallout4
 			// state at BSInputDevice+0x70 with the previous state at +0x170. Its helper
 			// (ID 2268476 / RVA 0x1675FE0) emits value 1/0 and accumulated held seconds.
 			// Read that byte only; never overwrite hardware state to manufacture input.
-			const auto physicalState = reinterpret_cast<const std::uint8_t*>(keyboard) +
-			                           kKeyboardCurrentStateOffset + a_command.key.scancode;
-			const bool physicalDown = *physicalState != 0;
+			// The mouse has no such byte table, so a mouse button is never checked.
+			const bool physicalDown = !mouse &&
+			                          *(reinterpret_cast<const std::uint8_t*>(device) +
+										  kKeyboardCurrentStateOffset + a_command.key.scancode) != 0;
 			if (a_command.down && physicalDown)
 			{
 				return {
@@ -116,8 +121,8 @@ namespace dvb::fallout4
 			auto& generation = *reinterpret_cast<std::uint32_t*>(
 				static_cast<std::byte*>(queue) + kQueueGenerationOffset);
 			const auto before = std::atomic_ref<std::uint32_t>(generation).load(std::memory_order_acquire);
-			addButton(queue, static_cast<std::int32_t>(keyboard->deviceType.get()), keyboard->deviceID,
-				a_command.key.scancode, a_command.down ? 1.0F : 0.0F,
+			addButton(queue, static_cast<std::int32_t>(device->deviceType.get()), device->deviceID,
+				static_cast<std::uint32_t>(button.id), a_command.down ? 1.0F : 0.0F,
 				a_command.down ? 0.0F : a_command.heldSecs);
 			const auto after = std::atomic_ref<std::uint32_t>(generation).load(std::memory_order_acquire);
 
@@ -128,7 +133,7 @@ namespace dvb::fallout4
 			{
 				return {
 					DispatchStatus::kQueueFull, game::CurrentFrame(), false,
-					"Fallout 4 keyboard event pool is full; native dispatch was not appended"
+					"Fallout 4 button event pool is full; native dispatch was not appended"
 				};
 			}
 			if (after != before + 1U)
@@ -138,7 +143,7 @@ namespace dvb::fallout4
 				// present. Preserve/retire the lease as if applied and surface uncertainty.
 				return {
 					DispatchStatus::kUnknown, game::CurrentFrame(), false,
-					"Fallout 4 keyboard queue changed concurrently; native dispatch outcome "
+					"Fallout 4 input queue changed concurrently; native dispatch outcome "
 					"is uncertain and will not be retried"
 				};
 			}
@@ -219,6 +224,8 @@ namespace dvb::fallout4
 			.injection = "Fallout4.BSInputEventQueue",
 			.available = true,
 			.dispatch = &DispatchButton,
+			.pointerStatus = &MousePointerStatus,
+			.pointerMove = &MoveMousePointer,
 		};
 	}
 }

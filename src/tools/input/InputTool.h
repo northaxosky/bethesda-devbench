@@ -77,6 +77,13 @@ namespace dvb::tools::input
 		std::optional<DispatchResult> result;
 	};
 
+	// A pointer position in the engine's menu-cursor space, which is the game window's client pixels.
+	struct PointerPosition
+	{
+		double x = 0.0;
+		double y = 0.0;
+	};
+
 	struct InputBackend
 	{
 		std::string                                      gameName = "Fallout 4";
@@ -84,6 +91,10 @@ namespace dvb::tools::input
 		std::string                                      injection;
 		bool                                             available = false;
 		std::function<DispatchSubmission(ButtonCommand)> dispatch;
+
+		// Optional pointer for device='mouse'; buttons always go through dispatch.
+		std::function<json()>                            pointerStatus;
+		std::function<json(PointerPosition)>             pointerMove;
 
 		// Optional adapter-owned device family (for example Skyrim VR's atomic
 		// tracked-set provider). The shared input tool remains the only public
@@ -113,6 +124,9 @@ namespace dvb::tools::input
 		void Shutdown() noexcept;
 
 	private:
+		json HandleMouse(
+			const std::string& a_action, const json& a_args, const ToolContext& a_context);
+
 		struct State;
 		std::shared_ptr<State> state_;
 	};

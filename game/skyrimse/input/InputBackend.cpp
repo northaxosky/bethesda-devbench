@@ -38,7 +38,10 @@ namespace dvb::skyrimse
 				return { DispatchStatus::kUnavailable, -1, false,
 					"Skyrim keyboard device is unavailable" };
 
-			const bool physicalDown = keyboard->IsPressed(a_command.key.scancode);
+			const auto button = tools::input::EngineButtonOf(a_command.key.scancode);
+			const bool mouse = button.device == tools::input::EngineDevice::kMouse;
+			// The mouse has no key table to read, so a mouse button is never checked.
+			const bool physicalDown = !mouse && keyboard->IsPressed(a_command.key.scancode);
 			if (a_command.down && physicalDown)
 				return { DispatchStatus::kPhysicalConflict, game::CurrentFrame(), true,
 					std::format(
@@ -56,7 +59,10 @@ namespace dvb::skyrimse
 				return { DispatchStatus::kQueueFull, game::CurrentFrame(), false,
 					"Skyrim keyboard event pool is full; native dispatch was not appended" };
 
-			queue->AddButtonEvent(RE::INPUT_DEVICE::kKeyboard, 0, a_command.key.scancode,
+			// Unsigned on purpose: a signed id binds the VR-only overload, which does nothing on SE/AE.
+			queue->AddButtonEvent(
+				mouse ? RE::INPUT_DEVICE::kMouse : RE::INPUT_DEVICE::kKeyboard, 0,
+				static_cast<std::uint32_t>(button.id),
 				a_command.down ? 1.0F : 0.0F, a_command.down ? 0.0F : a_command.heldSecs);
 			return { DispatchStatus::kApplied, game::CurrentFrame(), false, {} };
 		}

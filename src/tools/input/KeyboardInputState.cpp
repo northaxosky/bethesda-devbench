@@ -121,6 +121,10 @@ namespace dvb::tools::input
 			KeyAlias{ 0xDB, "leftWindows", "lwin|leftWin" },
 			KeyAlias{ 0xDC, "rightWindows", "rwin|rightWin" },
 			KeyAlias{ 0xDD, "menu", "apps" },
+			// Mouse buttons (see kMouseCodeBase). They share the key lease table.
+			KeyAlias{ kMouseCodeBase, "mouseLeft", "mouse1|lmb|leftMouse|leftButton" },
+			KeyAlias{ kMouseCodeBase + 1, "mouseRight", "mouse2|rmb|rightMouse|rightButton" },
+			KeyAlias{ kMouseCodeLast, "mouseMiddle", "mouse3|mmb|middleMouse|middleButton" },
 		};
 
 		std::string Normalize(std::string_view a_value)
@@ -171,7 +175,7 @@ namespace dvb::tools::input
 
 	std::optional<KeyboardKey> ResolveKeyboardKey(int a_scancode)
 	{
-		if (a_scancode <= 0 || a_scancode > 0xFF)
+		if (a_scancode <= 0 || a_scancode > kMouseCodeLast)
 			return std::nullopt;
 		for (const auto& entry : kAliases)
 		{
@@ -248,6 +252,23 @@ namespace dvb::tools::input
 	std::vector<KeyboardLease> KeyboardLeaseTable::Snapshot() const
 	{
 		return leases_;
+	}
+
+	EngineButton EngineButtonOf(std::uint16_t a_code)
+	{
+		if (a_code >= kMouseCodeBase)
+			return { EngineDevice::kMouse, static_cast<std::int32_t>(a_code - kMouseCodeBase) };
+		return { EngineDevice::kKeyboard, static_cast<std::int32_t>(a_code) };
+	}
+
+	const char* CodeDomainOf(std::uint16_t a_code)
+	{
+		return a_code >= kMouseCodeBase ? "mouseButton" : "directInputScanCode";
+	}
+
+	const char* EngineDeviceName(EngineDevice a_device)
+	{
+		return a_device == EngineDevice::kMouse ? "mouse" : "keyboard";
 	}
 
 	std::vector<KeyboardLease> KeyboardLeaseTable::Expired(std::int64_t a_nowMs) const
