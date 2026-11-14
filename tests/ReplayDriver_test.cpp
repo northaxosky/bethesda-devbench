@@ -191,6 +191,35 @@ TEST_CASE("losing the world while held waits for the next pose step")
 	CHECK(engine.poses.size() > written);
 }
 
+TEST_CASE("a planned load between poses is waited out, not an interruption")
+{
+	FakeEngine engine;
+	auto       session = ReplaySession::Start(engine.backend, Line());
+	if (!session)
+		return;
+	Frames frames{ *session };
+	session->HoldUntil(150.0);
+	frames.RunUntilHeld();
+
+	// The load drops the world; the next pose step arrives while it is still gone.
+	engine.next = PoseApply::kNotReady;
+	CHECK(frames.Tick());
+	session->HoldUntil(200.0);
+	for (int i = 0; i < 40; ++i)
+		CHECK(frames.Tick(100.0));
+	CHECK(session->Status() == ReplayStatus::kRunning);
+	CHECK(session->Snapshot().at("clockMs") == 150.0);
+
+	// The old pose lands first in the new world, then the clock moves on.
+	engine.next = PoseApply::kApplied;
+	CHECK(frames.Tick());
+	CHECK(engine.poses.back().x == 50.0);
+	CHECK(session->Snapshot().at("clockMs") == 150.0);
+	frames.RunUntilHeld();
+	CHECK(session->Snapshot().at("clockMs") == 200.0);
+	CHECK(session->Status() == ReplayStatus::kFinished);
+}
+
 TEST_CASE("hand-written pose steps teleport one by one unless smoothing is requested")
 {
 	FakeEngine engine;

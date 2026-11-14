@@ -5,6 +5,7 @@
 #include "io/WindowsPaths.h"
 #include "tools/GameTool.h"
 #include "tools/ToolPermissions.h"
+#include "tools/recording/ReplayTimeline.h"
 
 #include <algorithm>
 #include <atomic>
@@ -497,13 +498,6 @@ namespace dvb::tools::recording
 					a_recordedName));
 		}
 
-		struct TimedStep
-		{
-			std::int64_t atMs = 0;
-			std::size_t order = 0;
-			json        step;
-		};
-
 		json BuildCaptureStep(
 			const json& a_checkpoint, const json& a_args,
 			std::string_view a_recordingStem)
@@ -543,34 +537,6 @@ namespace dvb::tools::recording
 				{ "tool", "capture" },
 				{ "args", std::move(captureArgs) },
 				{ "label", std::format("checkpoint:{}", id) },
-			};
-		}
-
-		json TransitionStep(json a_target)
-		{
-			return json{
-				{ "tool", "record" },
-				{ "args",
-					json{
-						{ "action", "transition" },
-						{ "target", std::move(a_target) },
-					} },
-			};
-		}
-
-		json TransitionWaitStep()
-		{
-			return json{
-				{ "waitFor", "loadingMenuClosed" },
-				{ "pollMs", 100 },
-			};
-		}
-
-		json PlayerReadyStep()
-		{
-			return json{
-				{ "waitUntil", "playerLoaded" },
-				{ "pollMs", 100 },
 			};
 		}
 	}
@@ -1437,8 +1403,7 @@ namespace dvb::tools::recording
 			if (meta.value("startState", std::string{}) != "noPlayer")
 				steps.push_back(json{ { "assert", "noBlockingMenu" } });
 
-			std::vector<TimedStep> timeline;
-			std::size_t            order = 0;
+			ReplayTimeline timeline;
 			for (const auto& step : document.at("steps"))
 			{
 				// Recorded steps carry atMs; events carry tMs.
@@ -1448,7 +1413,7 @@ namespace dvb::tools::recording
 					if (!clean.contains("pose"))
 						clean.erase("atMs");
 					clean.erase("wait");
-					timeline.push_back({ *at, order++, std::move(clean) });
+					timeline.Add(*at, std::move(clean));
 				}
 				else
 					steps.push_back(step);
@@ -1460,6 +1425,8 @@ namespace dvb::tools::recording
 			const auto keyboardEvents =
 				PrepareKeyboardReplayEvents(activityEvents, replayInputs);
 			std::map<std::string, std::int64_t> recentGameActions;
+			SceneRef                            currentScene =
+				ReadSceneRef(meta).value_or(SceneRef{});
 			for (const auto& event : activityEvents)
 			{
 				const auto at = TimeField(event, "tMs");
@@ -1488,18 +1455,7 @@ namespace dvb::tools::recording
 							std::abs(*at - previous->second) > 1000)
 						{
 							recentGameActions[key] = *at;
-							timeline.push_back({
-								*at,
-								order++,
-								json{
-									{ "tool", "game" },
-									{ "args",
-										json{
-											{ "action", action },
-											{ "name", parsed.value },
-										} },
-								},
-							});
+							timeline.AddGameAction(*at, action, parsed.value);
 						}
 					}
 					else if (parsed.verb == "coc" || parsed.verb == "cow")
@@ -1510,9 +1466,8 @@ namespace dvb::tools::recording
 						unsupported.push_back(std::move(observed));
 					}
 					else if (!command.empty())
-						timeline.push_back({
+						timeline.Add(
 							*at,
-							order++,
 							json{
 								{ "tool", "console" },
 								{ "args",
@@ -1520,8 +1475,7 @@ namespace dvb::tools::recording
 										{ "action", "exec" },
 										{ "command", command },
 									} },
-							},
-						});
+							});
 				}
 				else if (kind == "lifecycle")
 				{
@@ -1543,38 +1497,20 @@ namespace dvb::tools::recording
 							std::abs(*at - previous->second) > 1000)
 						{
 							recentGameActions[key] = *at;
-							timeline.push_back({
-								*at,
-								order++,
-								json{
-									{ "tool", "game" },
-									{ "args",
-										json{
-											{ "action", action },
-											{ "name", name },
-										} },
-								},
-							});
+							timeline.AddGameAction(*at, action, name);
 						}
 					}
 				}
 				else if (kind == "cell" && event.contains("target"))
 				{
-					timeline.push_back({
-						*at,
-						order++,
-						TransitionStep(event.at("target")),
-					});
-					timeline.push_back({
-						*at,
-						order++,
-						TransitionWaitStep(),
-					});
-					timeline.push_back({
-						*at,
-						order++,
-						PlayerReadyStep(),
-					});
+					// Applying the next pose loads the neighboring exterior cells.
+					const auto next = ReadSceneRef(event.at("target"));
+					const bool gridMove =
+						next && IsExteriorGridMove(currentScene, *next);
+					if (next)
+						currentScene = *next;
+					if (!gridMove)
+						timeline.AddCellTransition(*at, event.at("target"));
 				}
 				else if (kind == "input")
 				{
@@ -1587,11 +1523,7 @@ namespace dvb::tools::recording
 			}
 			for (const auto& event : keyboardEvents)
 				if (const auto at = TimeField(event, "tMs"))
-					timeline.push_back({
-						*at,
-						order++,
-						KeyboardReplayStep(event, inputOwner),
-					});
+					timeline.Add(*at, KeyboardReplayStep(event, inputOwner));
 
 			json trackedPlan{
 				{ "step", nullptr },
@@ -1658,53 +1590,15 @@ namespace dvb::tools::recording
 						"settleMs", captureSettleMs);
 					if (checkpointSettle > 0)
 						step["beforeWaitMs"] = checkpointSettle;
-					timeline.push_back({
-						checkpoint.at("atMs").get<std::int64_t>(),
-						order++,
-						std::move(step),
-					});
+					timeline.Add(
+						checkpoint.at("atMs").get<std::int64_t>(), std::move(step));
 				}
 			}
 
-			std::ranges::stable_sort(
-				timeline, [](const TimedStep& a_left, const TimedStep& a_right) {
-					return a_left.atMs < a_right.atMs;
-				});
 			if (!trackedPlan.value("step", json(nullptr)).is_null())
 				steps.push_back(trackedPlan.at("step"));
-			for (std::size_t index = 0; index < timeline.size(); ++index)
-			{
-				auto& item = timeline[index];
-				if (index == 0 && item.atMs > 0)
-					steps.push_back(json{ { "wait", item.atMs } });
-				if (item.step.contains("beforeWaitMs"))
-				{
-					const auto wait = item.step.at("beforeWaitMs");
-					item.step.erase("beforeWaitMs");
-					steps.push_back(json{ { "waitUntil", "noBlockingMenu" },
-						{ "timeoutMs", 5000 }, { "pollMs", 100 } });
-					steps.push_back(json{ { "assert", "noBlockingMenu" } });
-					steps.push_back(json{ { "wait", wait } });
-				}
-				steps.push_back(std::move(item.step));
-				if (index + 1 < timeline.size())
-				{
-					const auto wait =
-						std::max<std::int64_t>(
-							0, timeline[index + 1].atMs - item.atMs);
-					if (wait > 0)
-					{
-						auto& previous = steps.back();
-						if (previous.contains("pose") &&
-							!previous.contains("wait"))
-							previous["wait"] = wait;
-						else
-							steps.push_back(json{ { "wait", wait } });
-					}
-				}
-			}
-			const auto timelineEnd =
-				timeline.empty() ? std::int64_t{ 0 } : timeline.back().atMs;
+			timeline.AppendTo(steps, ReadBool(a_args, "interpolate", true));
+			const auto timelineEnd = timeline.EndMs();
 			const auto trackedDuration =
 				trackedPlan.value("durationMs", std::int64_t{ 0 });
 			if (trackedDuration > timelineEnd)
@@ -2112,7 +2006,7 @@ namespace dvb::tools::recording
 				{ "repeat", json{ { "type", "integer" }, { "minimum", 1 }, { "maximum", 1000 } } },
 				{ "continueOnError", json{ { "type", "boolean" }, { "default", false } } },
 				{ "interpolate", json{ { "type", "boolean" }, { "default", true },
-					{ "description", "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample" } } },
+					{ "description", "replay: drive recorded poses per frame on the recorded clock (needs a pose driver), holding still during non-pose steps; false teleports once per sample" } } },
 				{ "runId", json{ { "type", "integer" }, { "minimum", 1 } } },
 			} },
 		};

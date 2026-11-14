@@ -349,6 +349,7 @@ target("devbench-tests", function()
         "tests/ExtensionDescriptorRefresh_test.cpp",
         "tests/RecordingTool_test.cpp",
         "tests/ReplayTrajectory_test.cpp",
+        "tests/ReplayTimeline_test.cpp",
         "tests/ReplayDriver_test.cpp",
         "tests/SkyrimRecordingActivity_test.cpp",
         "tests/SkyrimVRInputState_test.cpp",

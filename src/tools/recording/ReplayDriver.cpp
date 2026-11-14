@@ -39,6 +39,8 @@ namespace dvb::tools::recording
 		bool                  holdApplied = false;
 		// The world dropped while held; stay silent until the next HoldUntil.
 		bool                  suspended = false;
+		// Resumed after a suspension; no pose is written into the new world yet.
+		bool                  resuming = false;
 		std::optional<Pose>   lastPose;
 		int                   lastFrame = -1;
 		int                   lastAppliedFrame = -1;
@@ -56,6 +58,18 @@ namespace dvb::tools::recording
 		bool Live() const
 		{
 			return status == ReplayStatus::kRunning || status == ReplayStatus::kFinished;
+		}
+
+		// Standing at the hold pose, or the world is gone and nothing moves on.
+		bool Held() const
+		{
+			return Live() && (suspended || (clockMs >= holdMs && holdApplied));
+		}
+
+		// Like the start of a run: loading is waited out with the clock frozen.
+		bool AwaitingPose() const
+		{
+			return applied == 0 || resuming;
 		}
 
 		double Delta(double a_wallMs)
@@ -87,14 +101,16 @@ namespace dvb::tools::recording
 				return true;
 
 			const bool moving = clockMs < holdMs;
-			// The first pose must land before the clock starts.
-			if (applied > 0)
+			const bool awaitingPose = AwaitingPose();
+			// The first pose after a start or a resume must land before the clock moves.
+			if (!awaitingPose)
 				clockMs = std::min(clockMs + delta, holdMs);
 
 			const auto result = backend.applyPose(trajectory.Sample(clockMs));
 			if (result == PoseApply::kApplied)
 			{
 				++applied;
+				resuming = false;
 				if (lastAppliedFrame >= 0 && a_frame >= 0)
 					maxFrameGap = std::max(maxFrameGap, a_frame - lastAppliedFrame);
 				lastAppliedFrame = a_frame;
@@ -106,8 +122,8 @@ namespace dvb::tools::recording
 			}
 
 			++skippedNotReady;
-			// Loading before the first pose is waited out; only a menu ends it.
-			if (applied == 0)
+			// Loading before a pose lands is waited out; only a menu ends it.
+			if (awaitingPose)
 			{
 				if (result != PoseApply::kWorldLeft)
 					return true;
@@ -115,6 +131,7 @@ namespace dvb::tools::recording
 			else if (!moving)
 			{
 				suspended = true;
+				holdApplied = false;
 				return true;
 			}
 			status = ReplayStatus::kInterrupted;
@@ -129,6 +146,7 @@ namespace dvb::tools::recording
 				holdMs = a_clockMs;
 				holdApplied = false;
 			}
+			resuming = resuming || suspended;
 			suspended = false;
 		}
 	};
@@ -175,8 +193,7 @@ namespace dvb::tools::recording
 	bool ReplaySession::Held() const
 	{
 		std::lock_guard lock(state_->mutex);
-		return state_->Live() &&
-		       (state_->suspended || (state_->clockMs >= state_->holdMs && state_->holdApplied));
+		return state_->Held();
 	}
 
 	void ReplaySession::Stop()
@@ -202,7 +219,7 @@ namespace dvb::tools::recording
 		json snapshot{
 			{ "clockMs", state_->clockMs },
 			{ "holdMs", state_->holdMs },
-			{ "held", state_->clockMs >= state_->holdMs && state_->holdApplied },
+			{ "held", state_->Held() },
 			{ "suspended", state_->suspended },
 			{ "interrupted", state_->status == ReplayStatus::kInterrupted },
 			{ "applied", state_->applied },
