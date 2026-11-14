@@ -3,6 +3,7 @@
 #include "EventBus.h"
 #include "ToolRegistry.h"
 #include "tools/recording/RecordingModel.h"
+#include "tools/recording/ReplayDriver.h"
 #include "tools/scenario/ScenarioTool.h"
 
 #include <chrono>
@@ -52,6 +53,10 @@ namespace dvb::tools::recording
 		// Main-thread-safe snapshot containing playerLoaded, frame, pose
 		// [x,y,z,yawDeg,pitchDeg], and scene identities.
 		std::function<json()> snapshot;
+
+		// Per-frame pose writer for replayed trajectories. Empty keeps the
+		// console setpos/setangle path.
+		PoseDriverBackend poseDriver;
 
 		// Native CELL replay primitive. The service calls it only for interior
 		// targets after checking game-action permission. Exterior targets are

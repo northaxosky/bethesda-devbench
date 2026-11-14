@@ -2,6 +2,7 @@
 
 #include "EventBus.h"
 #include "ToolRegistry.h"
+#include "tools/recording/ReplayDriver.h"
 
 #include <chrono>
 #include <cstddef>
@@ -29,6 +30,9 @@ namespace dvb::tools::scenario
 		std::chrono::milliseconds defaultWaitUntilPoll{ 250 };
 		// Open menus the noBlockingMenu gate ignores (the game profile's list).
 		std::vector<std::string>  nonBlockingMenus;
+		// Per-frame pose driver for `pose` steps; without one they run as console commands.
+		recording::PoseDriverBackend poseDriver;
+		bool                         poseDriverAllowed = false;
 	};
 
 	ToolDescriptor BuildScenarioDescriptor(const ScenarioConfig& a_config = {});

@@ -2,6 +2,8 @@
 
 #include "ModalLogic.h"
 #include "ScenarioPolicy.h"
+#include "tools/ToolPermissions.h"
+#include "tools/recording/ReplayDriver.h"
 #include "tools/scenario/ValuePredicate.h"
 #include "waits/PublishSignal.h"
 
@@ -27,6 +29,10 @@ namespace dvb::tools::scenario
 		using Milliseconds = std::chrono::milliseconds;
 
 		constexpr int kCancelledStatus = 499;
+		// Driven waits re-check the replay clock this often.
+		constexpr Milliseconds kPoseClockSlice{ 2 };
+		// Wall-clock backstop for the final pose: a stalled main thread must not hang the step.
+		constexpr Milliseconds kFinalPoseTimeout{ 5000 };
 
 		enum class StepKind
 		{
@@ -100,6 +106,14 @@ namespace dvb::tools::scenario
 			kDone,
 		};
 
+		// A run's trajectory replay; worker thread only.
+		struct PoseRun
+		{
+			std::unique_ptr<recording::ReplaySession> session;
+			// Declared waits since the first pose step; the session clock catches up to it.
+			double planClockMs = 0.0;
+		};
+
 		struct RunRecord
 		{
 			std::uint64_t           id = 0;
@@ -110,6 +124,7 @@ namespace dvb::tools::scenario
 			std::atomic_bool        cancelRequested = false;
 			bool                    ownsInput = false;
 			bool                    cameraFreecamAcquired = false;
+			PoseRun                 poseRun;
 			bool                    cameraReleaseUncertain = false;
 			std::optional<json>     cameraBefore;
 			std::optional<json>     cameraSnapshotError;
@@ -136,6 +151,36 @@ namespace dvb::tools::scenario
 			kCancelled,
 			kTimedOut,
 		};
+
+		// Keyframes of the pose steps from a_first on, on the clock of their declared waits.
+		std::vector<recording::PoseKeyframe> PoseKeyframes(
+			const Plan& a_plan, std::size_t a_first)
+		{
+			std::vector<recording::PoseKeyframe> keyframes;
+			std::int64_t                         clockMs = 0;
+			for (std::size_t index = a_first; index < a_plan.steps.size(); ++index)
+			{
+				const Step& step = a_plan.steps[index];
+				if (step.kind == StepKind::kPose)
+					keyframes.push_back({
+						clockMs,
+						recording::Pose{
+							step.pose[0], step.pose[1], step.pose[2], step.pose[3],
+							step.pose[4] },
+					});
+				if (step.kind == StepKind::kPose || step.kind == StepKind::kWait)
+					clockMs += step.wait.count();
+			}
+			return keyframes;
+		}
+
+		bool IsLastPoseStep(const Plan& a_plan, std::size_t a_index)
+		{
+			return std::none_of(
+				a_plan.steps.begin() + static_cast<std::ptrdiff_t>(a_index) + 1,
+				a_plan.steps.end(),
+				[](const Step& a_step) { return a_step.kind == StepKind::kPose; });
+		}
 
 		std::string KindName(StepKind a_kind)
 		{
@@ -700,6 +745,12 @@ namespace dvb::tools::scenario
 					declaredMs += static_cast<std::uint64_t>(step.timeout.count());
 				plan.steps.push_back(std::move(step));
 			}
+			if (a_config.poseDriver &&
+				std::ranges::any_of(plan.steps, [](const Step& a_step) {
+					return a_step.kind == StepKind::kPose;
+				}))
+				RequireToolPermission(
+					a_config.poseDriverAllowed, ToolPermission::kControlActions);
 			const auto maxRunMs =
 				static_cast<std::uint64_t>(a_config.maxRunTime.count());
 			if (declaredMs > maxRunMs ||
@@ -1385,10 +1436,17 @@ namespace dvb::tools::scenario
 					};
 			}
 
+			struct StopPoseRun
+			{
+				PoseRun& run;
+				~StopPoseRun() { run.session.reset(); }
+			} stopPoseRun{ a_record->poseRun };
+
 			for (std::size_t repetition = 0;
 				repetition < a_record->plan.repeat && !aborted;
 				++repetition)
 			{
+				a_record->poseRun.session.reset();
 				std::optional<ActionCorrelation> correlation;
 				ScenarioPolicy::WaitForChain     waitChain;
 				bool                             sceneMismatch = false;
@@ -1508,6 +1566,91 @@ namespace dvb::tools::scenario
 			if (a_record->options.resultMetadata.is_object())
 				result.update(a_record->options.resultMetadata);
 			return result;
+		}
+
+		// Waits on the replay session's game clock so scenario waits track the driven trajectory.
+		StopReason WaitOnPoseClock(
+			const std::shared_ptr<RunRecord>& a_record,
+			Milliseconds                      a_wait,
+			Clock::time_point                 a_runDeadline)
+		{
+			auto& run = a_record->poseRun;
+			run.planClockMs += static_cast<double>(a_wait.count());
+			while (run.session->ElapsedMs() < run.planClockMs &&
+				   run.session->Status() != recording::ReplayStatus::kWorldLeft)
+			{
+				const auto stop = WaitInterruptibly(
+					a_record, Clock::now() + kPoseClockSlice, a_runDeadline);
+				if (stop != StopReason::kNone)
+					return stop;
+			}
+			return StopReason::kNone;
+		}
+
+		StepOutcome ExecuteDrivenPose(
+			const std::shared_ptr<RunRecord>& a_record,
+			const Step&                       a_step,
+			std::size_t                       a_index,
+			Clock::time_point                 a_runDeadline,
+			StepOutcome                       a_outcome)
+		{
+			StepOutcome outcome = std::move(a_outcome);
+			outcome.transcript["pose"] = a_step.pose;
+			outcome.transcript["driven"] = true;
+			const auto fail = [&](int a_status, std::string a_error) {
+				outcome.transcript["ok"] = false;
+				outcome.transcript["status"] = a_status;
+				outcome.transcript["error"] = std::move(a_error);
+				outcome.failed = true;
+				return outcome;
+			};
+
+			auto& run = a_record->poseRun;
+			if (!run.session)
+			{
+				run.session = recording::ReplaySession::Start(
+					config.poseDriver,
+					recording::Trajectory(PoseKeyframes(a_record->plan, a_index)));
+				if (!run.session)
+					return fail(503, "pose driver is unavailable");
+				run.planClockMs = 0.0;
+			}
+
+			const bool lastPose = IsLastPoseStep(a_record->plan, a_index);
+			const auto started = Clock::now();
+			StopReason stop = WaitOnPoseClock(a_record, a_step.wait, a_runDeadline);
+			if (stop == StopReason::kNone && lastPose)
+			{
+				const auto giveUp = Clock::now() + kFinalPoseTimeout;
+				while (stop == StopReason::kNone &&
+					   run.session->Status() == recording::ReplayStatus::kRunning &&
+					   Clock::now() < giveUp)
+					stop = WaitInterruptibly(
+						a_record, Clock::now() + kPoseClockSlice, a_runDeadline);
+			}
+			outcome.transcript["expectedWaitMs"] = a_step.wait.count();
+			outcome.transcript["actualWaitMs"] =
+				std::chrono::duration_cast<Milliseconds>(Clock::now() - started).count();
+			outcome.transcript["driver"] = run.session->Stats();
+			if (stop != StopReason::kNone)
+			{
+				fail(
+					stop == StopReason::kCancelled ? kCancelledStatus : 504,
+					stop == StopReason::kCancelled ?
+						"scenario cancelled during pose pacing wait" :
+						"scenario run deadline reached during pose pacing wait");
+				outcome.cancelled = stop == StopReason::kCancelled;
+				outcome.runTimedOut = stop == StopReason::kTimedOut;
+				return outcome;
+			}
+			const auto status = run.session->Status();
+			if (status == recording::ReplayStatus::kWorldLeft)
+				return fail(409, "pose replay stopped: the game returned to the main menu");
+			if (status == recording::ReplayStatus::kRunning && lastPose)
+				return fail(504, "pose driver did not apply the final pose");
+			outcome.transcript["ok"] = true;
+			outcome.transcript["status"] = 200;
+			return outcome;
 		}
 
 		StepOutcome ExecuteStep(
@@ -1653,6 +1796,10 @@ namespace dvb::tools::scenario
 				return outcome;
 			}
 
+			if (a_step.kind == StepKind::kPose && config.poseDriver)
+				return ExecuteDrivenPose(
+					a_record, a_step, a_index, a_runDeadline, std::move(outcome));
+
 			if (a_step.kind == StepKind::kPose)
 			{
 				outcome.transcript["pose"] = a_step.pose;
@@ -1726,8 +1873,10 @@ namespace dvb::tools::scenario
 			{
 				const auto started = Clock::now();
 				outcome.transcript["expected"] = a_step.wait.count();
-				const StopReason stop = WaitInterruptibly(
-					a_record, started + a_step.wait, a_runDeadline);
+				const StopReason stop = a_record->poseRun.session ?
+				                            WaitOnPoseClock(a_record, a_step.wait, a_runDeadline) :
+				                            WaitInterruptibly(
+												a_record, started + a_step.wait, a_runDeadline);
 				outcome.transcript["actual"] =
 					std::chrono::duration_cast<Milliseconds>(Clock::now() - started)
 						.count();
@@ -2467,8 +2616,10 @@ namespace dvb::tools::scenario
 			"Tool steps dispatch through the common registry, so the target handler's permissions "
 			"and validation remain authoritative. A valid result.eventCursor may refine the "
 			"pre-dispatch event cursor used by the following waitFor; queued game operations "
-			"are additionally correlated by operationId. pose validates all five finite values "
-			"before lowering through the console tool. waitFor accepts lifecycle/menu shorthands, "
+			"are additionally correlated by operationId. pose validates all five finite values; "
+			"where the runtime has a pose driver, the run's pose steps are interpolated "
+			"per frame as one trajectory (needs allowControlActions), otherwise each lowers "
+			"through the console tool. waitFor accepts lifecycle/menu shorthands, "
 			"{{topic,match}}, and the narrowly gated replay missing-content modal response. "
 			"waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; "
 			"assert supports scene/noBlockingMenu or a VALUE predicate over a "

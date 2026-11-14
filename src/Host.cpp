@@ -37,6 +37,13 @@ namespace dvb
 
 	struct Host::Runtime
 	{
+		static tools::recording::PoseDriverBackend PoseDriver(const HostAdapter& a_adapter)
+		{
+			auto driver = a_adapter.recording.poseDriver;
+			driver.timeScale = a_adapter.timeScale;
+			return driver;
+		}
+
 		HostAdapter                                             adapter;
 		Config                                                  config;
 		Server                                                  server;
@@ -59,7 +66,9 @@ namespace dvb
 			server("127.0.0.1", config.port),
 			scenarios(server.Tools(), server.Events(),
 				tools::scenario::ScenarioConfig{
-					.nonBlockingMenus = adapter.profile.nonBlockingMenus })
+					.nonBlockingMenus = adapter.profile.nonBlockingMenus,
+					.poseDriver = PoseDriver(adapter),
+					.poseDriverAllowed = config.allowControlActions })
 		{}
 
 		~Runtime()
