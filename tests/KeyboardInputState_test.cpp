@@ -86,3 +86,40 @@ TEST_CASE("a mouse button holds its own lease, apart from the key with the same 
 		  KeyboardAcquireStatus::kAcquired);
 	CHECK(leases.Size() == 2);
 }
+
+TEST_CASE("a held button repeats once per frame with game-time held seconds, never in its press frame")
+{
+	HeldButtonRepeats held;
+	held.Press(0x11, 1000.0, 10);
+	CHECK(held.Due(1016.0, 10, 1.0F).empty());
+
+	auto due = held.Due(1032.0, 11, 1.0F);
+	CHECK(due.size() == 1);
+	if (due.size() == 1)
+	{
+		CHECK(due[0].code == 0x11);
+		CHECK(due[0].heldSecs > 0.03F && due[0].heldSecs < 0.033F);
+	}
+	// The task queue can run twice in a frame; the second run owes nothing.
+	CHECK(held.Due(1033.0, 11, 1.0F).empty());
+
+	// Slow motion halves what the engine counts as held.
+	due = held.Due(1132.0, 12, 0.5F);
+	CHECK(due.size() == 1);
+	if (due.size() == 1)
+		CHECK(due[0].heldSecs > 0.08F && due[0].heldSecs < 0.083F);
+}
+
+TEST_CASE("a frozen clock still repeats above zero and a release stops the repeat")
+{
+	HeldButtonRepeats held;
+	held.Press(0x100, 0.0, 1);
+	const auto frozen = held.Due(500.0, 2, 0.0F);
+	CHECK(frozen.size() == 1);
+	if (!frozen.empty())
+		CHECK(frozen[0].heldSecs > 0.0F);
+
+	held.Release(0x100);
+	CHECK(held.Empty());
+	CHECK(held.Due(600.0, 3, 1.0F).empty());
+}

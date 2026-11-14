@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 
 namespace dvb::tools::input
 {
@@ -252,6 +253,36 @@ namespace dvb::tools::input
 	std::vector<KeyboardLease> KeyboardLeaseTable::Snapshot() const
 	{
 		return leases_;
+	}
+
+	void HeldButtonRepeats::Press(std::uint16_t a_code, double a_wallMs, int a_frame)
+	{
+		Release(a_code);
+		// The press frame counts as already served.
+		m_held.push_back({ a_code, 0.0, a_wallMs, a_frame });
+	}
+
+	void HeldButtonRepeats::Release(std::uint16_t a_code)
+	{
+		std::erase_if(m_held, [a_code](const Held& a_held) { return a_held.code == a_code; });
+	}
+
+	std::vector<HeldButtonRepeats::Repeat> HeldButtonRepeats::Due(
+		double a_wallMs, int a_frame, float a_timeScale)
+	{
+		// A broken multiplier freezes the held time rather than corrupting it.
+		const double scale = std::isfinite(a_timeScale) && a_timeScale > 0.0F ? a_timeScale : 0.0;
+		std::vector<Repeat> due;
+		for (auto& held : m_held)
+		{
+			if (a_frame >= 0 && held.lastFrame == a_frame)
+				continue;
+			held.heldSecs += std::max(0.0, a_wallMs - held.lastWallMs) / 1000.0 * scale;
+			held.lastWallMs = a_wallMs;
+			held.lastFrame = a_frame;
+			due.push_back({ held.code, std::max(0.001F, static_cast<float>(held.heldSecs)) });
+		}
+		return due;
 	}
 
 	EngineButton EngineButtonOf(std::uint16_t a_code)

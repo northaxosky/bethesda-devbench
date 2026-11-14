@@ -41,6 +41,40 @@ namespace dvb::tools::input
 	const char* CodeDomainOf(std::uint16_t a_code);
 	const char* EngineDeviceName(EngineDevice a_device);
 
+	// Held buttons the engine only acts on while a held event arrives each
+	// frame, as a physical key sends. The press itself stays a one-off event
+	// at 0 held seconds, so edge handlers (sprint, clicks) still see one edge.
+	class HeldButtonRepeats
+	{
+	public:
+		struct Repeat
+		{
+			std::uint16_t code = 0;
+			// Game seconds since the press; never 0, which would read as a press.
+			float         heldSecs = 0.0F;
+		};
+
+		void Press(std::uint16_t a_code, double a_wallMs, int a_frame);
+		void Release(std::uint16_t a_code);
+
+		// Each button owes at most one repeat per frame, never in the press frame.
+		// Held time grows by wall time at a_timeScale, the engine's own clock.
+		[[nodiscard]] std::vector<Repeat> Due(double a_wallMs, int a_frame, float a_timeScale);
+
+		[[nodiscard]] bool Empty() const noexcept { return m_held.empty(); }
+
+	private:
+		struct Held
+		{
+			std::uint16_t code = 0;
+			double        heldSecs = 0.0;
+			double        lastWallMs = 0.0;
+			int           lastFrame = -1;
+		};
+
+		std::vector<Held> m_held;
+	};
+
 	struct KeyboardLease
 	{
 		KeyboardKey   key;
