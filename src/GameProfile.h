@@ -56,4 +56,7 @@ namespace dvb
 		const GameProfile& a_profile, std::string_view a_game);
 	bool IsContextFreeMenu(
 		const GameProfile& a_profile, std::string_view a_menu);
+
+	// Menu names the profile knows, for tool descriptions.
+	std::vector<std::string> KnownMenus(const GameProfile& a_profile);
 }

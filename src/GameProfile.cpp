@@ -97,4 +97,12 @@ namespace dvb
 		return std::ranges::find(a_profile.contextFreeMenus, a_menu) !=
 		       a_profile.contextFreeMenus.end();
 	}
+
+	std::vector<std::string> KnownMenus(const GameProfile& a_profile)
+	{
+		auto menus = a_profile.contextFreeMenus;
+		menus.insert(menus.end(), a_profile.nonBlockingMenus.begin(),
+			a_profile.nonBlockingMenus.end());
+		return menus;
+	}
 }

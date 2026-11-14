@@ -7,6 +7,7 @@
 #include "tools/InspectTool.h"
 #include "tools/camera/CameraTool.h"
 #include "tools/capture/CaptureTool.h"
+#include "tools/gfx/GfxTool.h"
 #include "tools/input/InputTool.h"
 #include "tools/menu/MenuTool.h"
 #include "tools/papyrus/PapyrusTool.h"
@@ -39,6 +40,7 @@ namespace dvb
 		tools::InspectBackend                    inspect;
 		tools::input::InputBackend               input;
 		tools::MenuBackend                       menu;
+		tools::gfx::GfxBackend                   gfx;
 		tools::CameraBackend                     camera;
 		tools::papyrus::PapyrusBackend           papyrus;
 		tools::capture::CaptureBackend           capture;
@@ -56,7 +58,7 @@ namespace dvb
 		std::function<void()> shutdown;
 	};
 
-	// Owns the one game-agnostic 16-tool/service stack. Native entrypoints only
+	// Owns the one game-agnostic 17-tool/service stack. Native entrypoints only
 	// initialize RuntimeContext, assemble HostAdapter, and forward lifecycle edges.
 	class Host
 	{

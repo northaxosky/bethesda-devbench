@@ -168,6 +168,9 @@ namespace dvb
 		runtime->menu = tools::RegisterMenuTool(
 			server.Tools(), runtime->config.allowControlActions,
 			runtime->adapter.menu);
+		tools::gfx::RegisterGfxTool(
+			server.Tools(), runtime->config.allowControlActions,
+			runtime->adapter.gfx);
 		runtime->camera = tools::RegisterCameraTool(
 			server.Tools(), runtime->config.allowControlActions,
 			runtime->adapter.camera);

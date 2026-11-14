@@ -8,6 +8,7 @@
 #include "WindowFocus.h"
 #include "camera/CameraBackend.h"
 #include "capture/CaptureBackend.h"
+#include "gfx/GfxBackend.h"
 #include "input/InputBackend.h"
 #include "menu/MenuBackend.h"
 #include "papyrus/PapyrusBackend.h"
@@ -26,6 +27,9 @@ namespace dvb::fallout4
 		auto menu = MakeMenuBackend();
 		menu.gameName = profile.displayName;
 		menu.contextFreeOpenMenus = profile.contextFreeMenus;
+		auto gfx = MakeGfxBackend();
+		gfx.gameName = profile.displayName;
+		gfx.exampleMenus = KnownMenus(profile);
 		auto recording = MakeRecordingBackend();
 		recording.gameId = profile.id;
 		recording.gameName = profile.displayName;
@@ -48,6 +52,7 @@ namespace dvb::fallout4
 			.inspect = inspect,
 			.input = std::move(input),
 			.menu = std::move(menu),
+			.gfx = std::move(gfx),
 			.camera = MakeCameraBackend(),
 			.papyrus = papyrus::MakePapyrusBackend(),
 			.capture = capture::MakeCaptureBackend(inspect.scene),

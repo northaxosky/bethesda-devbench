@@ -9,6 +9,7 @@
 #include "PingTool.h"
 #include "camera/CameraTool.h"
 #include "capture/CaptureTool.h"
+#include "gfx/GfxTool.h"
 #include "input/InputTool.h"
 #include "menu/MenuTool.h"
 #include "papyrus/PapyrusTool.h"
@@ -52,6 +53,10 @@ namespace dvb::tools
 			.gameName = a_profile.displayName,
 			.contextFreeOpenMenus = a_profile.contextFreeMenus,
 		};
+		const gfx::GfxBackend gfxBackend{
+			.gameName = a_profile.displayName,
+			.exampleMenus = KnownMenus(a_profile),
+		};
 		const std::array                          descriptors{
 			BuildPingDescriptor(),
 			BuildConsoleDescriptor(),
@@ -65,6 +70,7 @@ namespace dvb::tools
 			recording::BuildRecordDescriptor(&recordingBackend),
 			recording::BuildRecordingsDescriptor(),
 			BuildMenuDescriptor(&menuBackend),
+			gfx::BuildGfxDescriptor(&gfxBackend),
 			BuildCameraDescriptor(),
 			capture::BuildCaptureDescriptor(),
 			rest::BuildWaitDescriptor(),
