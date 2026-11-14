@@ -121,7 +121,7 @@ namespace dvb::tools::input
 			KeyAlias{ 0xDB, "leftWindows", "lwin|leftWin" },
 			KeyAlias{ 0xDC, "rightWindows", "rwin|rightWin" },
 			KeyAlias{ 0xDD, "menu", "apps" },
-			// Mouse buttons (see kMouseCodeBase). They share the key lease table.
+			// Mouse buttons share the key lease table (see kMouseCodeBase).
 			KeyAlias{ kMouseCodeBase, "mouseLeft", "mouse1|lmb|leftMouse|leftButton" },
 			KeyAlias{ kMouseCodeBase + 1, "mouseRight", "mouse2|rmb|rightMouse|rightButton" },
 			KeyAlias{ kMouseCodeLast, "mouseMiddle", "mouse3|mmb|middleMouse|middleButton" },

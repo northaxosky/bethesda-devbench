@@ -77,7 +77,7 @@ namespace dvb::tools::input
 		std::optional<DispatchResult> result;
 	};
 
-	// A pointer position in the engine's menu-cursor space, which is the game window's client pixels.
+	// Menu-cursor space, i.e. the game window's client pixels.
 	struct PointerPosition
 	{
 		double x = 0.0;
@@ -92,7 +92,7 @@ namespace dvb::tools::input
 		bool                                             available = false;
 		std::function<DispatchSubmission(ButtonCommand)> dispatch;
 
-		// Optional pointer for device='mouse'; buttons always go through dispatch.
+		// Optional pointer for device='mouse'; buttons use dispatch.
 		std::function<json()>                            pointerStatus;
 		std::function<json(PointerPosition)>             pointerMove;
 

@@ -40,7 +40,7 @@ namespace dvb::skyrimse
 
 			const auto button = tools::input::EngineButtonOf(a_command.key.scancode);
 			const bool mouse = button.device == tools::input::EngineDevice::kMouse;
-			// The mouse has no key table to read, so a mouse button is never checked.
+			// The mouse has no key table, so a mouse button is never checked.
 			const bool physicalDown = !mouse && keyboard->IsPressed(a_command.key.scancode);
 			if (a_command.down && physicalDown)
 				return { DispatchStatus::kPhysicalConflict, game::CurrentFrame(), true,
@@ -59,7 +59,7 @@ namespace dvb::skyrimse
 				return { DispatchStatus::kQueueFull, game::CurrentFrame(), false,
 					"Skyrim keyboard event pool is full; native dispatch was not appended" };
 
-			// Unsigned on purpose: a signed id binds the VR-only overload, which does nothing on SE/AE.
+			// Unsigned: a signed id binds the VR-only overload.
 			queue->AddButtonEvent(
 				mouse ? RE::INPUT_DEVICE::kMouse : RE::INPUT_DEVICE::kKeyboard, 0,
 				static_cast<std::uint32_t>(button.id),

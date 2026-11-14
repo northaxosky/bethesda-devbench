@@ -84,7 +84,7 @@ namespace dvb::fallout4
 			// state at BSInputDevice+0x70 with the previous state at +0x170. Its helper
 			// (ID 2268476 / RVA 0x1675FE0) emits value 1/0 and accumulated held seconds.
 			// Read that byte only; never overwrite hardware state to manufacture input.
-			// The mouse has no such byte table, so a mouse button is never checked.
+			// A mouse button has no such byte table and is never checked.
 			const bool physicalDown = !mouse &&
 			                          *(reinterpret_cast<const std::uint8_t*>(device) +
 										  kKeyboardCurrentStateOffset + a_command.key.scancode) != 0;

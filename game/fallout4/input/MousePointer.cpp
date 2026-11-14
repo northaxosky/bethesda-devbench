@@ -11,7 +11,7 @@ namespace dvb::fallout4
 	{
 		constexpr std::string_view kFeature = "mouse pointer";
 
-		// The cursor lives in the engine's singleton storage for the whole session.
+		// The cursor lives in the engine singleton for the whole session.
 		RE::MenuCursor& RequireCursor()
 		{
 			const auto cursor = RE::MenuCursor::GetSingleton();
@@ -20,8 +20,7 @@ namespace dvb::fallout4
 			return *cursor;
 		}
 
-		// The engine maps these cursor coordinates straight to window client pixels, and
-		// bounds them to the screen size at init, so the bounds double as the client size.
+		// The cursor bounds are the client size: the engine sets them at init.
 		json CursorState(const RE::MenuCursor& a_cursor)
 		{
 			return json{
@@ -60,8 +59,7 @@ namespace dvb::fallout4
 						a_target.y, cursor.maxCursorX - cursor.minCursorX,
 						cursor.maxCursorY - cursor.minCursorY));
 
-			// The engine's own handler for a mouse move: it clamps to the cursor
-			// constraints, stores the position and tells the top menu's Scaleform movie.
+			// The engine's mouse-move handler clamps and notifies the top menu.
 			RE::CursorMoveEvent event;
 			event.device = RE::INPUT_DEVICE::kMouse;
 			event.eventType = RE::INPUT_EVENT_TYPE::kCursorMove;

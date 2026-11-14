@@ -19,9 +19,7 @@ namespace dvb::tools::input
 	std::optional<KeyboardKey>      ResolveKeyboardKey(int a_scancode);
 	const std::vector<KeyboardKey>& KeyboardKeyCatalog();
 
-	// A code below kMouseCodeBase is a DirectInput scan code on the keyboard device; from
-	// kMouseCodeBase to kMouseCodeLast it is a mouse button, code - kMouseCodeBase being the
-	// engine's mouse button id (left 0, right 1, middle 2).
+	// Codes from kMouseCodeBase up are mouse buttons; offset is the engine id.
 	inline constexpr std::uint16_t kMouseCodeBase = 0x100;
 	inline constexpr std::uint16_t kMouseCodeLast = 0x102;
 
