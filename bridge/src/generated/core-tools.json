@@ -198,7 +198,7 @@
           "readOnly": false
         },
         {
-          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values; where the runtime has a pose driver, the run's pose steps are interpolated per frame as one trajectory (needs allowControlActions), otherwise each lowers through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
+          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values and teleports there, then waits; where the runtime has a pose driver it writes the pose in one main-thread step (needs allowControlActions), otherwise it lowers through the console tool. smoothPose:true instead drives the run's pose steps per frame as one interpolated trajectory on the pose steps' atMs clock (else the sum of preceding waits); each pose step holds the player at the time its wait ends, and every other step runs with the player still at that pose. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -228,6 +228,11 @@
               "runId": {
                 "minimum": 1,
                 "type": "integer"
+              },
+              "smoothPose": {
+                "default": false,
+                "description": "drive pose steps per frame as one interpolated trajectory (needs a runtime pose driver); false teleports at each pose step",
+                "type": "boolean"
               },
               "steps": {
                 "maxItems": 10000,
@@ -522,6 +527,11 @@
                 "maxLength": 120,
                 "type": "string"
               },
+              "interpolate": {
+                "default": true,
+                "description": "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample",
+                "type": "boolean"
+              },
               "intervalMs": {
                 "maximum": 600000,
                 "minimum": 10,
@@ -639,7 +649,7 @@
           "readOnly": false
         },
         {
-          "description": "Read, set or call anything inside an open Fallout 4 Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root or _global. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
+          "description": "Read, set or call anything inside an open Fallout 4 Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root to ActionScript 3 members, e.g. _root.Menu_mc.alpha. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
           "inputSchema": {
             "properties": {
               "args": {
@@ -675,7 +685,7 @@
                 "type": "array"
               },
               "path": {
-                "description": "Dotted path from _root or _global",
+                "description": "Dotted path from _root to ActionScript 3 members, e.g. _root.Menu_mc.alpha",
                 "type": "string"
               },
               "value": {
@@ -1122,7 +1132,7 @@
           "readOnly": false
         },
         {
-          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values; where the runtime has a pose driver, the run's pose steps are interpolated per frame as one trajectory (needs allowControlActions), otherwise each lowers through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
+          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values and teleports there, then waits; where the runtime has a pose driver it writes the pose in one main-thread step (needs allowControlActions), otherwise it lowers through the console tool. smoothPose:true instead drives the run's pose steps per frame as one interpolated trajectory on the pose steps' atMs clock (else the sum of preceding waits); each pose step holds the player at the time its wait ends, and every other step runs with the player still at that pose. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -1152,6 +1162,11 @@
               "runId": {
                 "minimum": 1,
                 "type": "integer"
+              },
+              "smoothPose": {
+                "default": false,
+                "description": "drive pose steps per frame as one interpolated trajectory (needs a runtime pose driver); false teleports at each pose step",
+                "type": "boolean"
               },
               "steps": {
                 "maxItems": 10000,
@@ -1446,6 +1461,11 @@
                 "maxLength": 120,
                 "type": "string"
               },
+              "interpolate": {
+                "default": true,
+                "description": "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample",
+                "type": "boolean"
+              },
               "intervalMs": {
                 "maximum": 600000,
                 "minimum": 10,
@@ -1563,7 +1583,7 @@
           "readOnly": false
         },
         {
-          "description": "Read, set or call anything inside an open Skyrim Special Edition Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root or _global. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
+          "description": "Fallout 4 only: every call replies 503 on Skyrim Special Edition. Read, set or call anything inside an open Fallout 4 Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root to ActionScript 3 members, e.g. _root.Menu_mc.alpha. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
           "inputSchema": {
             "properties": {
               "args": {
@@ -1599,7 +1619,7 @@
                 "type": "array"
               },
               "path": {
-                "description": "Dotted path from _root or _global",
+                "description": "Dotted path from _root to ActionScript 3 members, e.g. _root.Menu_mc.alpha",
                 "type": "string"
               },
               "value": {
@@ -2045,7 +2065,7 @@
           "readOnly": false
         },
         {
-          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values; where the runtime has a pose driver, the run's pose steps are interpolated per frame as one trajectory (needs allowControlActions), otherwise each lowers through the console tool. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
+          "description": "Run a validated sequence server-side and return a per-step transcript. action='run' is synchronous by default; async:true returns a runId for status/cancel. Steps use the upstream tool, wait, waitFor, waitUntil, and assert vocabulary. Tool steps dispatch through the common registry, so the target handler's permissions and validation remain authoritative. A valid result.eventCursor may refine the pre-dispatch event cursor used by the following waitFor; queued game operations are additionally correlated by operationId. pose validates all five finite values and teleports there, then waits; where the runtime has a pose driver it writes the pose in one main-thread step (needs allowControlActions), otherwise it lowers through the console tool. smoothPose:true instead drives the run's pose steps per frame as one interpolated trajectory on the pose steps' atMs clock (else the sum of preceding waits); each pose step holds the player at the time its wait ends, and every other step runs with the player still at that pose. waitFor accepts lifecycle/menu shorthands, {topic,match}, and the narrowly gated replay missing-content modal response. waitUntil supports playerLoaded/noModal/noMenu/noBlockingMenu or a VALUE predicate; assert supports scene/noBlockingMenu or a VALUE predicate over a registered readOnly tool: {tool,args,path,eq|ne|lt|le|gt|ge|exists}. Only one run executes at a time. Limits: repeat<=1000, expandedSteps<=10000, wait/timeout<=30000ms, run<=60000ms, transcript<=4194304 bytes, retained histories=128. Default waitFor timeout=10000ms, waitUntil timeout=10000ms; a stuck gate fails at its timeout, so report it instead of retrying. Cancellation is cooperative and cannot undo or preempt a tool callback already running.",
           "inputSchema": {
             "additionalProperties": false,
             "properties": {
@@ -2075,6 +2095,11 @@
               "runId": {
                 "minimum": 1,
                 "type": "integer"
+              },
+              "smoothPose": {
+                "default": false,
+                "description": "drive pose steps per frame as one interpolated trajectory (needs a runtime pose driver); false teleports at each pose step",
+                "type": "boolean"
               },
               "steps": {
                 "maxItems": 10000,
@@ -2370,6 +2395,11 @@
                 "maxLength": 120,
                 "type": "string"
               },
+              "interpolate": {
+                "default": true,
+                "description": "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample",
+                "type": "boolean"
+              },
               "intervalMs": {
                 "maximum": 600000,
                 "minimum": 10,
@@ -2487,7 +2517,7 @@
           "readOnly": false
         },
         {
-          "description": "Read, set or call anything inside an open Skyrim VR Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root or _global. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
+          "description": "Fallout 4 only: every call replies 503 on Skyrim VR. Read, set or call anything inside an open Fallout 4 Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root to ActionScript 3 members, e.g. _root.Menu_mc.alpha. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes `value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops at the first failure, returning `failedIndex`. set and call (and any batch holding one) require allowControlActions=true; they act on the live menu with no safety net, and a native function given a wrong argument type can crash the game. Open menu names come from menu action='list'.",
           "inputSchema": {
             "properties": {
               "args": {
@@ -2523,7 +2553,7 @@
                 "type": "array"
               },
               "path": {
-                "description": "Dotted path from _root or _global",
+                "description": "Dotted path from _root to ActionScript 3 members, e.g. _root.Menu_mc.alpha",
                 "type": "string"
               },
               "value": {
