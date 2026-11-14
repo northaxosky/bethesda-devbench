@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <format>
+#include <optional>
 #include <thread>
 
 using dvb::EventBus;
@@ -365,6 +366,14 @@ TEST_CASE("replay accepts runtime FO4 null form identity fields")
 	}
 	CHECK(status.at("done").get<bool>());
 	CHECK(status.at("result").at("ok") == true);
+	// The recorded clock survives planning.
+	std::optional<json> poseStep;
+	for (const auto& step : status.at("result").at("results"))
+		if (step.at("kind") == "pose")
+			poseStep = step;
+	CHECK(poseStep.has_value());
+	if (poseStep)
+		CHECK(poseStep->value("atMs", -1) == 52);
 	CHECK(status.at("result")
 		      .at("results")[0]
 		      .at("expected")

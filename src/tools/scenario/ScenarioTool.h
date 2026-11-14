@@ -30,7 +30,7 @@ namespace dvb::tools::scenario
 		std::chrono::milliseconds defaultWaitUntilPoll{ 250 };
 		// Open menus the noBlockingMenu gate ignores (the game profile's list).
 		std::vector<std::string>  nonBlockingMenus;
-		// Per-frame pose driver for `pose` steps; without one they run as console commands.
+		// Per-frame pose driver; without one, pose steps use console commands.
 		recording::PoseDriverBackend poseDriver;
 		bool                         poseDriverAllowed = false;
 	};

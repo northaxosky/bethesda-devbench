@@ -2,8 +2,13 @@
 
 #include "tools/recording/ReplayTrajectory.h"
 
+#include <algorithm>
 #include <cmath>
 
+using dvb::json;
+using dvb::tools::recording::ExtractPoseCues;
+using dvb::tools::recording::Interpolation;
+using dvb::tools::recording::InterpolationFor;
 using dvb::tools::recording::Pose;
 using dvb::tools::recording::PoseKeyframe;
 using dvb::tools::recording::ShortestArcDeltaDeg;
@@ -61,7 +66,7 @@ TEST_CASE("catmull-rom passes through keyframes and stays monotone on a monotone
 	std::vector<PoseKeyframe> keys;
 	for (int i = 0; i < 6; ++i)
 		keys.push_back(Key(i * 50, i * i * 4.0));
-	const Trajectory spline(keys);
+	const Trajectory spline(keys, Interpolation::kCatmullRom);
 	for (const auto& key : keys)
 		CHECK(Near(spline.Sample(static_cast<double>(key.tMs)).x, key.pose.x, 1e-9));
 
@@ -76,7 +81,9 @@ TEST_CASE("catmull-rom passes through keyframes and stays monotone on a monotone
 
 TEST_CASE("catmull-rom does not overshoot into a teleport")
 {
-	const Trajectory t({ Key(0, 0.0), Key(50, 10.0), Key(100, 90000.0), Key(150, 90010.0) });
+	const Trajectory t(
+		{ Key(0, 0.0), Key(50, 10.0), Key(100, 90000.0), Key(150, 90010.0) },
+		Interpolation::kCatmullRom);
 	for (double ms = 50; ms < 100; ms += 1.0)
 		CHECK(Near(t.Sample(ms).x, 10.0, 1e-9));
 }
@@ -87,4 +94,58 @@ TEST_CASE("unsorted keyframes are ordered and a repeated time keeps the later po
 	CHECK(t.StartMs() == 0);
 	CHECK(t.EndMs() == 100);
 	CHECK(Near(t.Sample(100).x, 20.0));
+}
+
+TEST_CASE("linear is the default and never leaves the segment on sparse keyframes")
+{
+	const std::vector<PoseKeyframe> keys{ Key(0, 0.0), Key(1000, 100.0), Key(2000, 100.0), Key(3000, 0.0) };
+	const Trajectory                linear(keys);
+	for (double ms = 0; ms <= 3000; ms += 10.0)
+	{
+		const double x = linear.Sample(ms).x;
+		CHECK(x >= -1e-9 && x <= 100.0 + 1e-9);
+	}
+
+	double peak = 0.0;
+	const Trajectory spline(keys, Interpolation::kCatmullRom);
+	for (double ms = 0; ms <= 3000; ms += 10.0)
+		peak = std::max(peak, spline.Sample(ms).x);
+	CHECK(peak > 100.0);
+}
+
+TEST_CASE("only recorder-dense keyframes select the spline")
+{
+	std::vector<PoseKeyframe> dense;
+	for (int i = 0; i < 20; ++i)
+		dense.push_back(Key(i * 10, i * 1.0));
+	CHECK(InterpolationFor(dense) == Interpolation::kCatmullRom);
+
+	auto sparse = dense;
+	sparse.push_back(Key(190 + 500, 100.0));
+	CHECK(InterpolationFor(sparse) == Interpolation::kLinear);
+}
+
+TEST_CASE("pose cues follow atMs and ignore settle waits and other steps")
+{
+	const json steps = json::array({
+		json{ { "pose", json::array({ 1, 0, 0, 0, 0 }) }, { "atMs", 100 }, { "wait", 50 } },
+		json{ { "waitUntil", "noBlockingMenu" } },
+		json{ { "wait", 500 } },
+		json{ { "tool", "capture" } },
+		json{ { "wait", 50 } },
+		json{ { "pose", json::array({ 2, 0, 0, 0, 0 }) }, { "atMs", 200 }, { "wait", 25 } },
+		json{ { "pose", json::array({ 3, 0, 0, 0, 0 }) } },
+	});
+	const auto cues = ExtractPoseCues(steps);
+	CHECK(cues.size() == 3);
+	if (cues.size() != 3)
+		return;
+	CHECK(cues[0].stepIndex == 0);
+	CHECK(cues[0].key.tMs == 100);
+	CHECK(cues[0].holdUntilMs == 150);
+	CHECK(cues[1].stepIndex == 5);
+	CHECK(cues[1].key.tMs == 200);
+	CHECK(cues[1].holdUntilMs == 225);
+	// No atMs: the pose follows the previous pose's wait only.
+	CHECK(cues[2].key.tMs == 225);
 }

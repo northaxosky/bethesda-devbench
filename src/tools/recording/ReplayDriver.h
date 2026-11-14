@@ -11,14 +11,14 @@ namespace dvb::tools::recording
 	enum class PoseApply
 	{
 		kApplied,
-		kNotReady,  // no live player yet (loading); try again next frame
-		kWorldLeft,  // the session ended (main menu); the replay must stop
+		kNotReady,  // no live player yet (loading)
+		kWorldLeft,  // main menu
 	};
 
-	// Per-frame pose replay seam. Both callbacks run on the game's main thread.
+	// Per-frame pose seam; both callbacks run on the game's main thread.
 	struct PoseDriverBackend
 	{
-		// Calls a_tick once per engine frame until it returns false or the handle drops.
+		// Calls a_tick every frame until it returns false or the handle drops.
 		std::function<std::shared_ptr<void>(std::function<bool()>)> onFrame;
 
 		// Applies a whole pose in one step. Must not retain engine objects.
@@ -33,34 +33,38 @@ namespace dvb::tools::recording
 	enum class ReplayStatus
 	{
 		kRunning,
-		kFinished,  // final pose applied
-		kWorldLeft,
+		kFinished,  // final pose reached; still holding it
+		kInterrupted,  // the world was lost while the clock was moving
 		kStopped,
 	};
 
-	// Drives the player along a trajectory, one pose per engine frame, on game time: wall
-	// delta per frame (hitches clamped) times the engine time multiplier. Dropping it stops it.
+	// The clock runs on game time but never passes the hold time.
 	class ReplaySession
 	{
 	public:
 		// Null when the backend lacks a frame hook or pose writer.
-		static std::unique_ptr<ReplaySession> Start(const PoseDriverBackend& a_backend, Trajectory a_trajectory);
+		static std::unique_ptr<ReplaySession> Start(
+			const PoseDriverBackend& a_backend, Trajectory a_trajectory);
 		~ReplaySession();
 
 		ReplaySession(const ReplaySession&) = delete;
 		ReplaySession& operator=(const ReplaySession&) = delete;
 
-		// One engine frame at a_wallMs; a_frame < 0 when the frame counter is unreadable.
-		// Returns false once the frame hook is no longer needed.
+		// One frame at wall time a_wallMs; false once the hook is not needed.
 		bool Advance(double a_wallMs, int a_frame);
+
+		// Lets the clock run up to a_clockMs; never lowers the hold time.
+		void HoldUntil(double a_clockMs);
+
+		// True once the clock sits at the hold time with that pose written.
+		[[nodiscard]] bool         Held() const;
+		[[nodiscard]] ReplayStatus Status() const;
+
+		// Clock, hold time, last applied pose, and frame counters.
+		[[nodiscard]] json Snapshot() const;
 
 		// Idempotent; once it returns no further pose is applied.
 		void Stop();
-
-		// Game ms since Start. Keeps running after the final pose until Stop.
-		[[nodiscard]] double       ElapsedMs() const;
-		[[nodiscard]] ReplayStatus Status() const;
-		[[nodiscard]] json         Stats() const;
 
 		struct State;
 

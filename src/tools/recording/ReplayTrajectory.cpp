@@ -35,8 +35,54 @@ namespace dvb::tools::recording
 		return delta;
 	}
 
-	Trajectory::Trajectory(std::vector<PoseKeyframe> a_keyframes) :
-		m_keyframes(std::move(a_keyframes))
+	Interpolation InterpolationFor(const std::vector<PoseKeyframe>& a_keyframes)
+	{
+		std::vector<std::int64_t> times;
+		times.reserve(a_keyframes.size());
+		for (const auto& key : a_keyframes)
+			times.push_back(key.tMs);
+		std::ranges::sort(times);
+		for (std::size_t index = 1; index < times.size(); ++index)
+			if (times[index] - times[index - 1] > kDenseKeyframeGapMs)
+				return Interpolation::kLinear;
+		return Interpolation::kCatmullRom;
+	}
+
+	std::vector<PoseCue> ExtractPoseCues(const json& a_steps)
+	{
+		std::vector<PoseCue> cues;
+		if (!a_steps.is_array())
+			return cues;
+		std::int64_t clockMs = 0;
+		for (std::size_t index = 0; index < a_steps.size(); ++index)
+		{
+			const auto& step = a_steps[index];
+			if (!step.is_object())
+				continue;
+			if (const auto at = step.find("atMs"); at != step.end() && at->is_number())
+				clockMs = at->get<std::int64_t>();
+			std::int64_t waitMs = 0;
+			if (const auto wait = step.find("wait"); wait != step.end() && wait->is_number())
+				waitMs = std::max<std::int64_t>(0, wait->get<std::int64_t>());
+			if (const auto pose = step.find("pose"); pose != step.end() && pose->is_array() &&
+													 pose->size() == 5)
+			{
+				PoseCue cue;
+				cue.stepIndex = index;
+				cue.key = { clockMs,
+					Pose{ (*pose)[0].get<double>(), (*pose)[1].get<double>(),
+						(*pose)[2].get<double>(), (*pose)[3].get<double>(),
+						(*pose)[4].get<double>() } };
+				cue.holdUntilMs = clockMs + waitMs;
+				cues.push_back(cue);
+			}
+			clockMs += waitMs;
+		}
+		return cues;
+	}
+
+	Trajectory::Trajectory(std::vector<PoseKeyframe> a_keyframes, Interpolation a_mode) :
+		m_keyframes(std::move(a_keyframes)), m_mode(a_mode)
 	{
 		std::ranges::stable_sort(m_keyframes, [](const PoseKeyframe& a, const PoseKeyframe& b) {
 			return a.tMs < b.tMs;
@@ -58,7 +104,7 @@ namespace dvb::tools::recording
 		       kTeleportDistanceUnits;
 	}
 
-	// Finite-difference tangent (units/ms) that ignores neighbours across a teleport.
+	// Finite-difference tangent that ignores neighbours across a teleport.
 	double Trajectory::Tangent(std::size_t a_index, double Pose::* a_axis) const
 	{
 		const bool hasPrev = a_index > 0 && !IsTeleport(a_index - 1);
@@ -100,6 +146,8 @@ namespace dvb::tools::recording
 		const auto blend = [&](double Pose::* a_axis) {
 			const double p0 = a.*a_axis;
 			const double p1 = b.*a_axis;
+			if (m_mode == Interpolation::kLinear)
+				return p0 + (p1 - p0) * u;
 			const double u2 = u * u;
 			const double u3 = u2 * u;
 			return (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * dt * Tangent(prev, a_axis) +

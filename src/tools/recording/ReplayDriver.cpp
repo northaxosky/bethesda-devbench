@@ -3,7 +3,6 @@
 #include "GameState.h"
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <mutex>
@@ -30,78 +29,107 @@ namespace dvb::tools::recording
 		Trajectory        trajectory;
 
 		// Held across applyPose so Stop() waits out a frame already in flight.
-		mutable std::mutex     mutex;
-		std::shared_ptr<void>  subscription;
-		ReplayStatus           status = ReplayStatus::kRunning;
-		std::optional<double>  lastWallMs;
-		double                 elapsedMs = 0.0;
-		bool                   finished = false;
-		int                    lastFrame = -1;
-		int                    lastAppliedFrame = -1;
-		std::uint64_t          applied = 0;
-		std::uint64_t          skippedNotReady = 0;
-		int                    maxFrameGap = 0;
-		std::atomic<double>    elapsedPublished{ 0.0 };
-		std::atomic<ReplayStatus> statusPublished{ ReplayStatus::kRunning };
+		mutable std::mutex    mutex;
+		std::shared_ptr<void> subscription;
+		ReplayStatus          status = ReplayStatus::kRunning;
+		std::optional<double> lastWallMs;
+		double                clockMs;
+		double                holdMs;
+		// The pose at the hold time was written; the player is still there.
+		bool                  holdApplied = false;
+		// The world dropped while held; stay silent until the next HoldUntil.
+		bool                  suspended = false;
+		std::optional<Pose>   lastPose;
+		int                   lastFrame = -1;
+		int                   lastAppliedFrame = -1;
+		std::uint64_t         applied = 0;
+		std::uint64_t         skippedNotReady = 0;
+		int                   maxFrameGap = 0;
 
 		State(PoseDriverBackend a_backend, Trajectory a_trajectory) :
-			backend(std::move(a_backend)), trajectory(std::move(a_trajectory))
+			backend(std::move(a_backend)),
+			trajectory(std::move(a_trajectory)),
+			clockMs(static_cast<double>(trajectory.StartMs())),
+			holdMs(clockMs)
 		{}
 
-		void SetStatus(ReplayStatus a_status)
+		bool Live() const
 		{
-			status = a_status;
-			statusPublished.store(a_status, std::memory_order_relaxed);
+			return status == ReplayStatus::kRunning || status == ReplayStatus::kFinished;
+		}
+
+		double Delta(double a_wallMs)
+		{
+			double delta = lastWallMs ? a_wallMs - *lastWallMs : 0.0;
+			lastWallMs = a_wallMs;
+			if (!(delta > 0.0))
+				return 0.0;
+			delta = std::min(delta, kMaxFrameDeltaMs);
+			double multiplier = backend.timeScale ? static_cast<double>(backend.timeScale()) : 1.0;
+			// A broken multiplier freezes the clock rather than corrupting it.
+			if (!std::isfinite(multiplier) || multiplier < 0.0)
+				multiplier = 0.0;
+			return delta * multiplier;
 		}
 
 		bool Advance(double a_wallMs, int a_frame)
 		{
 			std::lock_guard lock(mutex);
-			if (status == ReplayStatus::kStopped || status == ReplayStatus::kWorldLeft)
+			if (!Live())
 				return false;
 			// The task queue can run twice in one frame; pose once per frame.
 			if (a_frame >= 0 && a_frame == lastFrame)
 				return true;
 			lastFrame = a_frame;
 
-			double delta = lastWallMs ? a_wallMs - *lastWallMs : 0.0;
-			lastWallMs = a_wallMs;
-			if (!(delta > 0.0))
-				delta = 0.0;
-			delta = std::min(delta, kMaxFrameDeltaMs);
-			double multiplier = backend.timeScale ? static_cast<double>(backend.timeScale()) : 1.0;
-			// A broken multiplier freezes the clock rather than corrupting it.
-			if (!std::isfinite(multiplier) || multiplier < 0.0)
-				multiplier = 0.0;
-			const double elapsed = elapsedMs + delta * multiplier;
-			elapsedMs = elapsed;
-			elapsedPublished.store(elapsed, std::memory_order_relaxed);
-
-			if (finished)
+			const double delta = Delta(a_wallMs);
+			if (suspended)
 				return true;
 
-			const double t = static_cast<double>(trajectory.StartMs()) + elapsed;
-			switch (backend.applyPose(trajectory.Sample(t)))
+			const bool moving = clockMs < holdMs;
+			// The first pose must land before the clock starts.
+			if (applied > 0)
+				clockMs = std::min(clockMs + delta, holdMs);
+
+			const auto result = backend.applyPose(trajectory.Sample(clockMs));
+			if (result == PoseApply::kApplied)
 			{
-				case PoseApply::kApplied:
-					++applied;
-					if (lastAppliedFrame >= 0 && a_frame >= 0)
-						maxFrameGap = std::max(maxFrameGap, a_frame - lastAppliedFrame);
-					lastAppliedFrame = a_frame;
-					if (t >= static_cast<double>(trajectory.EndMs()))
-					{
-						finished = true;
-						SetStatus(ReplayStatus::kFinished);
-					}
-					break;
-				case PoseApply::kNotReady:
-					++skippedNotReady;
-					break;
-				case PoseApply::kWorldLeft:
-					SetStatus(ReplayStatus::kWorldLeft);
-					return false;
+				++applied;
+				if (lastAppliedFrame >= 0 && a_frame >= 0)
+					maxFrameGap = std::max(maxFrameGap, a_frame - lastAppliedFrame);
+				lastAppliedFrame = a_frame;
+				lastPose = trajectory.Sample(clockMs);
+				holdApplied = clockMs >= holdMs;
+				if (clockMs >= static_cast<double>(trajectory.EndMs()))
+					status = ReplayStatus::kFinished;
+				return true;
 			}
-			return true;
+
+			++skippedNotReady;
+			// Loading before the first pose is waited out; only a menu ends it.
+			if (applied == 0)
+			{
+				if (result != PoseApply::kWorldLeft)
+					return true;
+			}
+			else if (!moving)
+			{
+				suspended = true;
+				return true;
+			}
+			status = ReplayStatus::kInterrupted;
+			return false;
+		}
+
+		void HoldUntil(double a_clockMs)
+		{
+			std::lock_guard lock(mutex);
+			if (a_clockMs > holdMs)
+			{
+				holdMs = a_clockMs;
+				holdApplied = false;
+			}
+			suspended = false;
 		}
 	};
 
@@ -139,36 +167,51 @@ namespace dvb::tools::recording
 		return state_->Advance(a_wallMs, a_frame);
 	}
 
+	void ReplaySession::HoldUntil(double a_clockMs)
+	{
+		state_->HoldUntil(a_clockMs);
+	}
+
+	bool ReplaySession::Held() const
+	{
+		std::lock_guard lock(state_->mutex);
+		return state_->Live() &&
+		       (state_->suspended || (state_->clockMs >= state_->holdMs && state_->holdApplied));
+	}
+
 	void ReplaySession::Stop()
 	{
 		std::shared_ptr<void> subscription;
 		{
 			std::lock_guard lock(state_->mutex);
-			if (state_->status == ReplayStatus::kRunning || state_->status == ReplayStatus::kFinished)
-				state_->SetStatus(ReplayStatus::kStopped);
+			if (state_->Live())
+				state_->status = ReplayStatus::kStopped;
 			subscription = std::move(state_->subscription);
 		}
 	}
 
-	double ReplaySession::ElapsedMs() const
-	{
-		return state_->elapsedPublished.load(std::memory_order_relaxed);
-	}
-
 	ReplayStatus ReplaySession::Status() const
 	{
-		return state_->statusPublished.load(std::memory_order_relaxed);
+		std::lock_guard lock(state_->mutex);
+		return state_->status;
 	}
 
-	json ReplaySession::Stats() const
+	json ReplaySession::Snapshot() const
 	{
 		std::lock_guard lock(state_->mutex);
-		return json{
+		json snapshot{
+			{ "clockMs", state_->clockMs },
+			{ "holdMs", state_->holdMs },
+			{ "held", state_->clockMs >= state_->holdMs && state_->holdApplied },
+			{ "suspended", state_->suspended },
+			{ "interrupted", state_->status == ReplayStatus::kInterrupted },
 			{ "applied", state_->applied },
 			{ "skippedNotReady", state_->skippedNotReady },
 			{ "maxFrameGap", state_->maxFrameGap },
-			{ "finished", state_->finished },
-			{ "worldLeft", state_->status == ReplayStatus::kWorldLeft },
 		};
+		if (const auto& pose = state_->lastPose)
+			snapshot["pose"] = json::array(
+				{ pose->x, pose->y, pose->z, pose->yawDeg, pose->pitchDeg });
+		return snapshot;
 	}
 }

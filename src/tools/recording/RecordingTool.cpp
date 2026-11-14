@@ -1444,7 +1444,8 @@ namespace dvb::tools::recording
 				if (const auto at = EventTime(step))
 				{
 					auto clean = step;
-					clean.erase("atMs");
+					if (!clean.contains("pose"))
+						clean.erase("atMs");
 					clean.erase("wait");
 					timeline.push_back({ *at, order++, std::move(clean) });
 				}
@@ -1749,7 +1750,8 @@ namespace dvb::tools::recording
 				a_args,
 				{ "action", "file", "path", "restoreScene", "settleMs",
 					"captureCheckpoints", "variant", "goldens", "coupling",
-					"replayInputs", "force", "async", "repeat", "continueOnError" },
+					"replayInputs", "force", "async", "repeat", "continueOnError",
+					"interpolate" },
 				"record replay");
 			auto file = ReadString(a_args, "file");
 			if (file.empty())
@@ -1783,6 +1785,7 @@ namespace dvb::tools::recording
 				{ "continueOnError",
 					a_args.value("continueOnError", false) },
 				{ "async", a_args.value("async", true) },
+				{ "smoothPose", ReadBool(a_args, "interpolate", true) },
 			};
 			{
 				const std::lock_guard lock{ mutex };
@@ -2107,6 +2110,8 @@ namespace dvb::tools::recording
 				{ "async", json{ { "type", "boolean" }, { "default", true } } },
 				{ "repeat", json{ { "type", "integer" }, { "minimum", 1 }, { "maximum", 1000 } } },
 				{ "continueOnError", json{ { "type", "boolean" }, { "default", false } } },
+				{ "interpolate", json{ { "type", "boolean" }, { "default", true },
+					{ "description", "replay: drive the player along the recorded path once per engine frame with interpolated pose on the recorded clock, held still at each checkpoint; false teleports once per sample" } } },
 				{ "runId", json{ { "type", "integer" }, { "minimum", 1 } } },
 			} },
 		};

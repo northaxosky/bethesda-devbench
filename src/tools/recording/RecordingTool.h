@@ -54,8 +54,7 @@ namespace dvb::tools::recording
 		// [x,y,z,yawDeg,pitchDeg], and scene identities.
 		std::function<json()> snapshot;
 
-		// Per-frame pose writer for replayed trajectories. Empty keeps the
-		// console setpos/setangle path.
+		// Per-frame pose writer; empty keeps the console setpos/setangle path.
 		PoseDriverBackend poseDriver;
 
 		// Native CELL replay primitive. The service calls it only for interior
