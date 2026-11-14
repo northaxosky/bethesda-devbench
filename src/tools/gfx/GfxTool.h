@@ -12,8 +12,7 @@ namespace dvb::tools::gfx
 {
 	inline constexpr std::size_t kMaxBatch = 64;
 
-	// One open menu's Scaleform movie; only valid inside the task that produced it.
-	// Paths are already split: the first segment is a root the movie resolves itself.
+	// One open menu's movie; valid only inside the task that produced it.
 	class GfxMovie
 	{
 	public:
@@ -31,7 +30,8 @@ namespace dvb::tools::gfx
 	{
 		std::string              gameName = "game";
 		std::vector<std::string> exampleMenus;
-		// Runs a_body on the UI queue with the movie of the open menu a_menu.
+		// False where there is no Scaleform access; the description says so.
+		bool                     supported = true;
 		// Unset where the adapter has no Scaleform access.
 		std::function<json(const std::string& a_menu, std::function<json(GfxMovie&)> a_body)> withMovie;
 	};

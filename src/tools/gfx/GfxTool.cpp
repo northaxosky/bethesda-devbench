@@ -79,7 +79,7 @@ namespace dvb::tools::gfx
 			if (TextMember(a_args, "op") != "batch")
 				return RunOne(a_movie, a_args);
 
-			// One UI task, so the steps cannot interleave with a frame. Stops at the first failure.
+			// One UI task, so steps cannot interleave with a frame.
 			const auto ops = a_args.find("ops");
 			if (ops == a_args.end() || !ops->is_array() || ops->empty() || ops->size() > kMaxBatch)
 				throw ToolError(
@@ -93,7 +93,7 @@ namespace dvb::tools::gfx
 				}
 				catch (const std::exception& a_error)
 				{
-					// Earlier steps already acted, so the reply keeps their results.
+					// Earlier steps acted; the reply keeps their results.
 					return json{
 						{ "ok", false },
 						{ "error", a_error.what() },
@@ -134,7 +134,7 @@ namespace dvb::tools::gfx
 					std::format("gfx menu access is not supported on {}", a_backend.gameName));
 			if (MutatesAny(a_args))
 				RequireToolPermission(a_allowControlActions, ToolPermission::kControlActions);
-			// The task owns its args: one that overruns the timeout finishes after this call returns.
+			// The task owns its args: it can outlive the timeout.
 			return a_backend.withMovie(menu, [args = a_args](GfxMovie& a_movie) {
 				return Run(a_movie, args);
 			});
@@ -152,9 +152,10 @@ namespace dvb::tools::gfx
 		ToolDescriptor descriptor;
 		descriptor.name = "gfx";
 		descriptor.description =
-			"Read, set or call anything inside an open " + backend.gameName +
-			" Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root or "
-			"_global. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when "
+			(backend.supported ? "" : "Fallout 4 only: every call replies 503 on " + backend.gameName + ". ") +
+			"Read, set or call anything inside an open " + (backend.supported ? backend.gameName : "Fallout 4") +
+			" Scaleform (Flash) menu, such as the HUD or a mod's menu, by a dotted path from _root to "
+			"ActionScript 3 members, e.g. _root.Menu_mc.alpha. Numbers in a path index arrays. op='get' reads a value (`truncated` is true when "
 			"the limit, the depth or the node budget cut the result; methods read as {}), 'set' writes "
 			"`value`, 'call' invokes a function with `args`. 'batch' runs `ops` in one UI task and stops "
 			"at the first failure, returning `failedIndex`. set and call (and any batch holding one) "
@@ -168,7 +169,7 @@ namespace dvb::tools::gfx
 				json{
 					{ "op", json{ { "type", "string" }, { "enum", json::array({ "get", "set", "call", "batch" }) } } },
 					{ "menu", json{ { "type", "string" }, { "description", examples.empty() ? "Open menu name" : "Open menu name, for example " + examples } } },
-					{ "path", json{ { "type", "string" }, { "description", "Dotted path from _root or _global" } } },
+					{ "path", json{ { "type", "string" }, { "description", "Dotted path from _root to ActionScript 3 members, e.g. _root.Menu_mc.alpha" } } },
 					{ "depth", json{ { "type", "integer" }, { "description", "get: levels to expand; default 2, maximum 8" } } },
 					{ "limit", json{ { "type", "integer" }, { "description", "get: array items, 0 to 4294967295; default 500" } } },
 					{ "value", json{ { "description", "set: the new value" } } },

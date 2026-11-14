@@ -15,10 +15,10 @@ namespace dvb::tools::gfx
 	// Display objects link back to parents, so depth alone is not a budget.
 	inline constexpr int kMaxNodes = 20000;
 
-	// Splits "_root.a.0.b" on dots. Empty segments are dropped, so a stray dot cannot address an empty member name.
+	// Splits "_root.a.0.b" on dots, dropping empty segments.
 	std::vector<std::string> SplitPath(const std::string& a_path);
 
-	// True for a segment that reads as an array index; short enough that std::stoul cannot overflow.
+	// True for an array-index segment; short so stoul cannot overflow.
 	bool IsIndex(const std::string& a_segment);
 
 	// Counts the values a read has emitted against a cap.
@@ -37,6 +37,6 @@ namespace dvb::tools::gfx
 		}
 	};
 
-	// The optional `limit` argument: a_default when absent, nullopt unless it is an integer in 0..UINT32_MAX.
+	// `limit` or a_default; nullopt unless an integer in 0..UINT32_MAX.
 	std::optional<std::uint32_t> ReadLimit(const json& a_args, std::uint32_t a_default);
 }

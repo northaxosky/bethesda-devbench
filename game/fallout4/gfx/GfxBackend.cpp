@@ -69,7 +69,7 @@ namespace dvb::fallout4
 						return "<object>";
 					}
 					json out = json::object();
-					// Methods arrive as objects with no members and print as {}.
+					// Methods are member-less objects and print as {}.
 					a_value.VisitMembers([&](const char* a_name, const Value& a_member) {
 						if (!a_budget.Exhausted(kMaxNodes))
 							out[a_name] = ToJson(a_member, a_depth - 1, a_limit, a_budget);
@@ -81,7 +81,7 @@ namespace dvb::fallout4
 			}
 		}
 
-		// Strings stay borrowed from a_value, which must outlive every use of a_out.
+		// Strings stay borrowed from a_value; it must outlive a_out.
 		void FromJson(Scaleform::GFx::Movie& a_movie, const json& a_value, Value& a_out)
 		{
 			if (a_value.is_boolean())
@@ -129,8 +129,7 @@ namespace dvb::fallout4
 			return a_from.GetMember(a_segment, &a_to);
 		}
 
-		// Walks a_count segments. The first is a root the movie resolves itself: _root, _global, or a timeline variable.
-		// Value only asserts its type, so every step checks IsObject: a member lookup on a number crashes in release.
+		// Every step checks IsObject: a member lookup on a number crashes.
 		void Resolve(Scaleform::GFx::Movie& a_movie, const std::vector<std::string>& a_segments,
 			std::size_t a_count, Value& a_out)
 		{
@@ -207,13 +206,13 @@ namespace dvb::fallout4
 			const std::string& a_menu, std::function<json(tools::gfx::GfxMovie&)> a_body)
 		{
 			RequireSupportedRuntime(kFeature);
-			// The task owns the menu name and body: one that overruns the timeout finishes later.
+			// The task owns its inputs: it can outlive the timeout.
 			return MainThread::RunAndWait(
 				[menu = a_menu, body = std::move(a_body)]() -> json {
 					const auto ui = RE::UI::GetSingleton();
 					if (!ui)
 						throw ToolError(409, "UI not ready");
-					// Scaleform::Ptr copy from the engine's own accessor, dropped with this task.
+					// Ptr copy of the engine's own, dropped with this task.
 					const auto instance = ui->GetMenu(RE::BSFixedString(menu.c_str()));
 					if (!instance || !instance->OnStack() || !instance->uiMovie)
 						throw ToolError(404, "menu not open: " + menu);

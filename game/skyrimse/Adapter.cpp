@@ -48,6 +48,7 @@ namespace dvb::skyrimse
 		const tools::gfx::GfxBackend gfx{
 			.gameName = profile.displayName,
 			.exampleMenus = KnownMenus(profile),
+			.supported = false,
 		};
 		auto recording = recording::MakeRecordingBackend();
 		recording.gameId = profile.id;
