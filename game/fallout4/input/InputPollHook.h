@@ -7,8 +7,7 @@
 
 namespace dvb::fallout4
 {
-	// Runs a callback right after each engine input poll that feeds gameplay or
-	// menus, on the polling thread and before the queue's receivers run.
+	// Runs after each gameplay/menu input poll, before receivers.
 	class InputPollHook
 	{
 	public:

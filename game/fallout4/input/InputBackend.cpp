@@ -23,24 +23,7 @@ namespace dvb::fallout4
 		constexpr std::size_t kQueueTailOffset = 0x1488;
 		constexpr std::size_t kQueueGenerationOffset = 0x1490;
 
-		// AE 1.11.240, Fallout4.exe SHA-256
-		// FDCEF37AC1230AF6D0B0050EB2142B139EF3A867B37B9211FB6EDFCC646072F8:
-		// - ID 4801677 / RVA 0x3273AE0 is a BSInputEventQueue* global. The queue
-		//   constructor (ID 2268399 / RVA 0x1672A30) writes rcx into that slot.
-		// - ID 2268423 / RVA 0x1673C00 is AddButtonEvent(queue, device, deviceID,
-		//   idCode, value, heldSecs), the producer BSInputDevice::CreateButtonEvent
-		//   (RVA 0x1675FE0) calls. It takes a 0x40 ButtonEvent from the queue's
-		//   30-entry pool, fills +08/+0C/+30/+38/+3C, then calls ID 2268431 /
-		//   RVA 0x1674610, which links it through InputEvent::next at +18 (tail at
-		//   queue+0x1488), stamps timeCode +20 with the generation, increments the
-		//   generation at +0x1490 and resolves the user event through ControlMap
-		//   (RVA 0x166F3B0), all under the queue lock.
-		// - Receivers read events whose timeCode is not older than their last pass:
-		//   StartInputProcessing (RVA 0x1673AE0) from Main::OnIdle_PollControls
-		//   (ID 2228927 / RVA 0xC34EB0) right after PollInputDevices (ID 2268382 /
-		//   RVA 0x1672540, called with the real-time delta in xmm1).
-		// The poll hook calls the producer on the thread and at the point the
-		// engine's own devices do, never allocating or linking events itself.
+		// AE 1.11.240: queue global 4801677, AddButtonEvent 2268423 (queue lock inside).
 		using AddButtonEvent_t =
 			void(void*, std::int32_t, std::int32_t, std::uint32_t, float, float);
 
@@ -176,14 +159,6 @@ namespace dvb::fallout4
 				};
 			}
 
-			if (!a_injection.Installed())
-			{
-				return {
-					DispatchStatus::kUnavailable, -1, false,
-					"Fallout 4 input poll hooks are not installed"
-				};
-			}
-
 			if (!RE::BSInputDeviceManager::GetSingleton())
 			{
 				return {
@@ -300,18 +275,30 @@ namespace dvb::fallout4
 		}
 	}
 
-	tools::input::InputBackend MakeInputBackend()
+	InputBinding MakeInputBinding()
 	{
-		// The engine's poll hooks live as long as the backend's dispatcher.
+		// The engine's poll hooks live as long as the binding's lifetime.
 		const auto injection = std::make_shared<Injection>();
-		return tools::input::InputBackend{
-			.injection = "Fallout4.BSInputEventQueue",
-			.available = true,
-			.dispatch = [injection](ButtonCommand a_command) {
-				return DispatchButton(*injection, std::move(a_command));
+		return InputBinding{
+			.backend = {
+				.injection = "Fallout4.BSInputEventQueue",
+				.available = injection->Installed(),
+				.dispatch = [injection = std::weak_ptr(injection)](ButtonCommand a_command) {
+					const auto locked = injection.lock();
+					if (!locked)
+					{
+						const DispatchResult gone{ DispatchStatus::kUnavailable, -1, false,
+							"Fallout 4 input poll hooks are gone" };
+						if (a_command.complete)
+							a_command.complete(gone);
+						return DispatchSubmission{ false, gone };
+					}
+					return DispatchButton(*locked, std::move(a_command));
+				},
+				.pointerStatus = &MousePointerStatus,
+				.pointerMove = &MoveMousePointer,
 			},
-			.pointerStatus = &MousePointerStatus,
-			.pointerMove = &MoveMousePointer,
+			.lifetime = injection,
 		};
 	}
 }

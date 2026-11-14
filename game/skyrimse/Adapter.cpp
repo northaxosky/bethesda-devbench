@@ -39,9 +39,13 @@ namespace dvb::skyrimse
 	{
 		auto profile = CurrentProfile();
 		auto inspect = MakeInspectBackend();
-		auto input = MakeInputBackend();
-		input.gameName = profile.displayName;
-		input.extenderName = profile.extenderName;
+		const std::function<InputBinding()> input =
+			[names = std::pair{ profile.displayName, profile.extenderName }] {
+				auto backend = MakeInputBackend();
+				backend.gameName = names.first;
+				backend.extenderName = names.second;
+				return InputBinding{ std::move(backend), nullptr };
+			};
 		auto menu = MakeMenuBackend();
 		menu.gameName = profile.displayName;
 		menu.contextFreeOpenMenus = profile.contextFreeMenus;
@@ -67,7 +71,7 @@ namespace dvb::skyrimse
 			},
 			.game = MakeGameBackend(),
 			.inspect = inspect,
-			.input = std::move(input),
+			.input = input,
 			.menu = std::move(menu),
 			.gfx = gfx,
 			.camera = MakeCameraBackend(),

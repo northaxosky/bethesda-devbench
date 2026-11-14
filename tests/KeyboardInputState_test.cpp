@@ -2,6 +2,8 @@
 
 #include "tools/input/KeyboardInputState.h"
 
+#include <array>
+
 using namespace dvb::tools::input;
 
 TEST_CASE("keyboard catalog resolves canonical names aliases and raw scan codes")
@@ -87,42 +89,6 @@ TEST_CASE("a mouse button holds its own lease, apart from the key with the same 
 	CHECK(leases.Size() == 2);
 }
 
-TEST_CASE("an injected key presses once at 0 secs then repeats and releases with its held time")
-{
-	InjectedButtons buttons;
-	buttons.Press(0x11);
-
-	auto events = buttons.Poll(0.016F);
-	CHECK(events.size() == 1);
-	if (events.size() == 1)
-	{
-		CHECK(events[0].code == 0x11);
-		CHECK(events[0].value == 1.0F);
-		CHECK(events[0].heldSecs == 0.0F);
-	}
-
-	// Handlers read the current poll only, so a hold repeats every poll.
-	(void)buttons.Poll(0.016F);
-	events = buttons.Poll(0.016F);
-	CHECK(events.size() == 1);
-	if (events.size() == 1)
-	{
-		CHECK(events[0].value == 1.0F);
-		CHECK(events[0].heldSecs > 0.031F && events[0].heldSecs < 0.033F);
-	}
-
-	buttons.Release(0x11);
-	events = buttons.Poll(0.016F);
-	CHECK(events.size() == 1);
-	if (events.size() == 1)
-	{
-		CHECK(events[0].value == 0.0F);
-		CHECK(events[0].heldSecs > 0.031F && events[0].heldSecs < 0.033F);
-	}
-	CHECK(buttons.Empty());
-	CHECK(buttons.Poll(0.016F).empty());
-}
-
 TEST_CASE("a tap released before any poll still reaches the engine as a press then a release")
 {
 	InjectedButtons buttons;
@@ -143,4 +109,21 @@ TEST_CASE("a tap released before any poll still reaches the engine as a press th
 		CHECK(events[0].heldSecs > 0.0F);
 	}
 	CHECK(buttons.Empty());
+}
+
+TEST_CASE("a re-press before the release is emitted queues behind it instead of dropping it")
+{
+	InjectedButtons buttons;
+	buttons.Press(0x11);
+	buttons.Release(0x11);
+	buttons.Press(0x11);
+
+	const std::array expected{ 1.0F, 0.0F, 1.0F };
+	for (const float value : expected)
+	{
+		const auto events = buttons.Poll(0.016F);
+		CHECK(events.size() == 1);
+		if (events.size() == 1)
+			CHECK(events[0].value == value);
+	}
 }

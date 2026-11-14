@@ -50,9 +50,7 @@ namespace dvb::tools::input
 		float         heldSecs = 0.0F;
 	};
 
-	// A synthetic key as a physical one reaches the engine: a press at 0 secs,
-	// a repeat per poll (handlers act on the current poll's events only), then a
-	// release carrying the held time. Not thread-safe.
+	// Press at 0s, a repeat per poll, release with held time; not thread-safe.
 	class InjectedButtons
 	{
 	public:

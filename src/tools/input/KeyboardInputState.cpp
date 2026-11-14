@@ -257,28 +257,35 @@ namespace dvb::tools::input
 
 	void InjectedButtons::Press(std::uint16_t a_code)
 	{
-		std::erase_if(m_buttons, [a_code](const Button& a_button) { return a_button.code == a_code; });
+		// An entry with a release still owed stays; the new press queues behind it.
+		std::erase_if(m_buttons, [a_code](const Button& a_button) {
+			return a_button.code == a_code && a_button.phase != Phase::kRelease && !a_button.releaseQueued;
+		});
 		m_buttons.push_back({ a_code });
 	}
 
 	void InjectedButtons::Release(std::uint16_t a_code)
 	{
-		for (auto& button : m_buttons)
-		{
-			if (button.code != a_code)
-				continue;
-			if (button.phase == Phase::kHeld)
-				button.phase = Phase::kRelease;
-			else
-				button.releaseQueued = true;
-		}
+		const auto newest = std::find_if(m_buttons.rbegin(), m_buttons.rend(),
+			[a_code](const Button& a_button) { return a_button.code == a_code; });
+		if (newest == m_buttons.rend())
+			return;
+		if (newest->phase == Phase::kHeld)
+			newest->phase = Phase::kRelease;
+		else
+			newest->releaseQueued = true;
 	}
 
 	std::vector<InjectedEvent> InjectedButtons::Poll(float a_deltaSecs)
 	{
 		constexpr float kMinHeldSecs = 0.001F;
 		std::vector<InjectedEvent> events;
+		std::vector<std::uint16_t> emitted;
 		std::erase_if(m_buttons, [&](Button& a_button) {
+			// One event per code per poll; a queued press waits for the next.
+			if (std::ranges::contains(emitted, a_button.code))
+				return false;
+			emitted.push_back(a_button.code);
 			switch (a_button.phase)
 			{
 			case Phase::kPress:

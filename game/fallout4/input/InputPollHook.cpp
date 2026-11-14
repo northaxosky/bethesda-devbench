@@ -10,7 +10,7 @@ namespace dvb::fallout4
 		const REL::ID kOnIdlePollControls{ 2228927 };
 		const REL::ID kPollInputDevices{ 2268382 };
 
-		// AE 1.11.240 and NG share ids and bytes at both sites; OG was not read.
+		// NG/AE share ids and bytes at both sites; OG unread.
 		// Main::OnIdle_PollControls polls for gameplay on a job thread.
 		const CallSite kPollForGameplay{ kOnIdlePollControls, { 0, 0x13, 0x13 }, kPollInputDevices, true };
 		// Main::OnIdle polls itself while a menu pauses the game.

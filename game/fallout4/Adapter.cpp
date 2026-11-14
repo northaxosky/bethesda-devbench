@@ -22,9 +22,14 @@ namespace dvb::fallout4
 		auto profile = Fallout4Profile();
 		auto inspect = MakeInspectBackend();
 		const std::function<float()> timeScale = [] { return RE::BSTimer::QGlobalTimeMultiplier(); };
-		auto input = MakeInputBackend();
-		input.gameName = profile.displayName;
-		input.extenderName = profile.extenderName;
+		// Patches the engine only when the host starts.
+		const std::function<InputBinding()> input =
+			[names = std::pair{ profile.displayName, profile.extenderName }] {
+				auto binding = MakeInputBinding();
+				binding.backend.gameName = names.first;
+				binding.backend.extenderName = names.second;
+				return binding;
+			};
 		auto menu = MakeMenuBackend();
 		menu.gameName = profile.displayName;
 		menu.contextFreeOpenMenus = profile.contextFreeMenus;
@@ -50,7 +55,7 @@ namespace dvb::fallout4
 			},
 			.game = MakeGameBackend(),
 			.inspect = inspect,
-			.input = std::move(input),
+			.input = input,
 			.menu = std::move(menu),
 			.gfx = std::move(gfx),
 			.camera = MakeCameraBackend(),

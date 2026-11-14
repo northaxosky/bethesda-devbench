@@ -31,6 +31,12 @@ namespace dvb
 		std::shared_ptr<void> lifetime;
 	};
 
+	struct InputBinding
+	{
+		tools::input::InputBackend backend;
+		std::shared_ptr<void> lifetime;
+	};
+
 	struct HostAdapter
 	{
 		GameProfile profile;
@@ -38,7 +44,7 @@ namespace dvb
 		std::function<ConsoleBinding(EventBus&)> console;
 		tools::GameBackend                       game;
 		tools::InspectBackend                    inspect;
-		tools::input::InputBackend               input;
+		std::function<InputBinding()>            input;
 		tools::MenuBackend                       menu;
 		tools::gfx::GfxBackend                   gfx;
 		tools::CameraBackend                     camera;

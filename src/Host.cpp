@@ -51,6 +51,7 @@ namespace dvb
 		std::shared_ptr<tools::input::InputService>             input;
 		std::unique_ptr<tools::health::StallWatchdog>           liveness;
 		std::shared_ptr<void>                                   consoleLifetime;
+		std::shared_ptr<void>                                   inputLifetime;
 		std::unique_ptr<tools::recording::RecordingService>     recording;
 		std::shared_ptr<tools::MenuService>                     menu;
 		std::shared_ptr<tools::CameraService>                   camera;
@@ -108,6 +109,7 @@ namespace dvb
 			if (input)
 				input->Shutdown();
 			server.Stop();
+			inputLifetime.reset();
 			consoleLifetime.reset();
 			HostApi::Reset();
 			if (adapter.resetLifecycle)
@@ -129,7 +131,8 @@ namespace dvb
 			return true;
 		if (a_adapter.profile.id.empty())
 			throw std::invalid_argument("host adapter requires a game profile");
-		if (!a_adapter.console || !a_adapter.initializeLifecycle ||
+		if (!a_adapter.console || !a_adapter.input ||
+			!a_adapter.initializeLifecycle ||
 			!a_adapter.resetLifecycle || !a_adapter.ready ||
 			!a_adapter.openMenus)
 			throw std::invalid_argument(
@@ -171,9 +174,12 @@ namespace dvb
 		tools::papyrus::RegisterPapyrusTool(
 			server.Tools(), runtime->config.allowPapyrusCalls,
 			runtime->adapter.papyrus);
+		auto inputBinding = runtime->adapter.input();
+		runtime->inputLifetime = std::move(inputBinding.lifetime);
 		runtime->input = tools::input::RegisterInputTool(
 			server.Tools(), server.Events(),
-			runtime->config.allowControlActions, runtime->adapter.input);
+			runtime->config.allowControlActions,
+			std::move(inputBinding.backend));
 		runtime->menu = tools::RegisterMenuTool(
 			server.Tools(), runtime->config.allowControlActions,
 			runtime->adapter.menu);
