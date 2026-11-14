@@ -22,7 +22,7 @@ namespace dvb::fallout4
 		auto profile = Fallout4Profile();
 		auto inspect = MakeInspectBackend();
 		const std::function<float()> timeScale = [] { return RE::BSTimer::QGlobalTimeMultiplier(); };
-		auto input = MakeInputBackend(timeScale);
+		auto input = MakeInputBackend();
 		input.gameName = profile.displayName;
 		input.extenderName = profile.extenderName;
 		auto menu = MakeMenuBackend();

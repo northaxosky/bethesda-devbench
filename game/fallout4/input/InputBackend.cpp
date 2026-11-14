@@ -1,14 +1,14 @@
 #include "InputBackend.h"
 
-#include "GameClock.h"
 #include "GameState.h"
 #include "MainThread.h"
-#include "game/fallout4/FrameTasks.h"
 #include "game/fallout4/Runtime.h"
+#include "game/fallout4/input/InputPollHook.h"
 #include "game/fallout4/input/MousePointer.h"
 
 #include <atomic>
 #include <cstddef>
+#include <mutex>
 
 namespace dvb::fallout4
 {
@@ -20,6 +20,7 @@ namespace dvb::fallout4
 		using tools::input::DispatchSubmission;
 
 		constexpr std::size_t kKeyboardCurrentStateOffset = 0x70;
+		constexpr std::size_t kQueueTailOffset = 0x1488;
 		constexpr std::size_t kQueueGenerationOffset = 0x1490;
 
 		// AE 1.11.240, Fallout4.exe SHA-256
@@ -27,50 +28,27 @@ namespace dvb::fallout4
 		// - ID 4801677 / RVA 0x3273AE0 is a BSInputEventQueue* global. The queue
 		//   constructor (ID 2268399 / RVA 0x1672A30) writes rcx into that slot.
 		// - ID 2268423 / RVA 0x1673C00 is AddButtonEvent(queue, device, deviceID,
-		//   idCode, value, heldSecs). It takes a 0x40 ButtonEvent from the queue's
-		//   preconstructed 30-entry pool, fills +08/+0C/+30/+38/+3C, then calls
-		//   ID 2268431 / RVA 0x1674610.
-		// - the append routine links through InputEvent::next at +18 and increments
-		//   the queue generation at +0x1490 while holding the queue lock.
-		// These source-confidence bindings intentionally call the producer instead of
-		// allocating an event, appending blindly, or invoking receivers manually.
+		//   idCode, value, heldSecs), the producer BSInputDevice::CreateButtonEvent
+		//   (RVA 0x1675FE0) calls. It takes a 0x40 ButtonEvent from the queue's
+		//   30-entry pool, fills +08/+0C/+30/+38/+3C, then calls ID 2268431 /
+		//   RVA 0x1674610, which links it through InputEvent::next at +18 (tail at
+		//   queue+0x1488), stamps timeCode +20 with the generation, increments the
+		//   generation at +0x1490 and resolves the user event through ControlMap
+		//   (RVA 0x166F3B0), all under the queue lock.
+		// - Receivers read events whose timeCode is not older than their last pass:
+		//   StartInputProcessing (RVA 0x1673AE0) from Main::OnIdle_PollControls
+		//   (ID 2228927 / RVA 0xC34EB0) right after PollInputDevices (ID 2268382 /
+		//   RVA 0x1672540, called with the real-time delta in xmm1).
+		// The poll hook calls the producer on the thread and at the point the
+		// engine's own devices do, never allocating or linking events itself.
 		using AddButtonEvent_t =
 			void(void*, std::int32_t, std::int32_t, std::uint32_t, float, float);
-
-		// Both run on the main thread only: dispatch tasks and the frame task.
-		tools::input::HeldButtonRepeats g_repeats;
-		std::shared_ptr<void>           g_repeatTask;
-		std::function<float()>          g_timeScale;
 
 		// Poll ID 2268454 diffs the key bytes at +0x70; read only, never fake them.
 		bool PhysicalKeyDown(const RE::BSInputDevice* a_device, std::uint16_t a_scancode)
 		{
 			return *(reinterpret_cast<const std::uint8_t*>(a_device) +
 					   kKeyboardCurrentStateOffset + a_scancode) != 0;
-		}
-
-		// AddButtonEvent returns nothing; only the generation bump proves success.
-		enum class Append
-		{
-			kAppended,
-			kPoolFull,
-			kRaced,
-		};
-
-		Append AppendButton(
-			void* a_queue, const RE::BSInputDevice& a_device, std::int32_t a_id, float a_value,
-			float a_heldSecs)
-		{
-			static REL::Relocation<AddButtonEvent_t> addButton{ REL::ID(2268423) };
-			auto& generation = *reinterpret_cast<std::uint32_t*>(
-				static_cast<std::byte*>(a_queue) + kQueueGenerationOffset);
-			const auto before = std::atomic_ref<std::uint32_t>(generation).load(std::memory_order_acquire);
-			addButton(a_queue, static_cast<std::int32_t>(a_device.deviceType.get()), a_device.deviceID,
-				static_cast<std::uint32_t>(a_id), a_value, a_heldSecs);
-			const auto after = std::atomic_ref<std::uint32_t>(generation).load(std::memory_order_acquire);
-			if (after == before)
-				return Append::kPoolFull;
-			return after == before + 1U ? Append::kAppended : Append::kRaced;
 		}
 
 		void* InputQueue()
@@ -89,48 +67,92 @@ namespace dvb::fallout4
 			                 nullptr;
 		}
 
-		// Hold handlers read only this frame's events, so repeat them each frame.
-		bool RepeatHeldButtons()
+		// AddButtonEvent returns nothing; only the generation bump proves success.
+		bool AppendButton(
+			void* a_queue, const RE::BSInputDevice& a_device, std::int32_t a_id, float a_value,
+			float a_heldSecs)
 		{
-			if (g_repeats.Empty())
-			{
-				g_repeatTask.reset();
-				return false;
-			}
-			const auto queue = InputQueue();
-			if (!queue || !IsSupportedRuntime())
-				return true;
-			for (const auto& repeat :
-				g_repeats.Due(WallNowMs(), game::CurrentFrame(), g_timeScale ? g_timeScale() : 1.0F))
-			{
-				const auto button = tools::input::EngineButtonOf(repeat.code);
-				const auto device = DeviceFor(button.device);
-				// A physical key sends its own held events; do not double them.
-				if (!device || (button.device == tools::input::EngineDevice::kKeyboard &&
-								   PhysicalKeyDown(device, repeat.code)))
-					continue;
-				AppendButton(queue, *device, button.id, 1.0F, repeat.heldSecs);
-			}
-			return true;
+			static REL::Relocation<AddButtonEvent_t> addButton{ REL::ID(2268423) };
+			auto& generation = *reinterpret_cast<std::uint32_t*>(
+				static_cast<std::byte*>(a_queue) + kQueueGenerationOffset);
+			const auto before = std::atomic_ref<std::uint32_t>(generation).load(std::memory_order_acquire);
+			addButton(a_queue, static_cast<std::int32_t>(a_device.deviceType.get()), a_device.deviceID,
+				static_cast<std::uint32_t>(a_id), a_value, a_heldSecs);
+			return std::atomic_ref<std::uint32_t>(generation).load(std::memory_order_acquire) != before;
 		}
 
-		void TrackHold(const ButtonCommand& a_command)
+		// The engine resolves the user event as it queues; show what it chose.
+		void LogEdge(void* a_queue, std::int32_t a_id, bool a_press)
 		{
-			if (a_command.down)
-			{
-				g_repeats.Press(a_command.key.scancode, WallNowMs(), game::CurrentFrame());
-				if (!g_repeatTask)
-					g_repeatTask = FrameTasks::Subscribe(&RepeatHeldButtons);
-			}
-			else
-			{
-				g_repeats.Release(a_command.key.scancode);
-				if (g_repeats.Empty())
-					g_repeatTask.reset();
-			}
+			const auto* tail = *reinterpret_cast<const RE::ButtonEvent* const*>(
+				static_cast<const std::byte*>(a_queue) + kQueueTailOffset);
+			if (!tail || static_cast<std::int32_t>(tail->QIDCode()) != a_id)
+				return;
+			REX::INFO("devbench: synthetic {} of button {} queued with user event '{}'{}",
+				a_press ? "press" : "release", a_id, tail->QRawUserEvent().c_str(),
+				tail->QDisabled() ? " (disabled)" : "");
 		}
 
-		DispatchResult ApplyButton(const ButtonCommand& a_command)
+		// Synthetic buttons shared by dispatch tasks and the engine's poll hook.
+		class Injection
+		{
+		public:
+			Injection() :
+				m_hook([this](float a_deltaSecs) { OnPoll(a_deltaSecs); })
+			{}
+
+			bool Installed() const noexcept { return m_hook.Installed(); }
+
+			void Press(std::uint16_t a_code)
+			{
+				const std::lock_guard lock{ m_mutex };
+				m_buttons.Press(a_code);
+			}
+
+			void Release(std::uint16_t a_code)
+			{
+				const std::lock_guard lock{ m_mutex };
+				m_buttons.Release(a_code);
+			}
+
+		private:
+			// Runs after every engine poll, on the thread that polled.
+			void OnPoll(float a_deltaSecs)
+			{
+				std::vector<tools::input::InjectedEvent> events;
+				{
+					const std::lock_guard lock{ m_mutex };
+					if (m_buttons.Empty())
+						return;
+					events = m_buttons.Poll(a_deltaSecs);
+				}
+				const auto queue = InputQueue();
+				if (!queue)
+					return;
+				for (const auto& event : events)
+				{
+					const auto button = tools::input::EngineButtonOf(event.code);
+					const auto device = DeviceFor(button.device);
+					// A physical key sends its own events; do not double or contradict them.
+					if (!device || (button.device == tools::input::EngineDevice::kKeyboard &&
+									   PhysicalKeyDown(device, event.code)))
+						continue;
+					if (!AppendButton(queue, *device, button.id, event.value, event.heldSecs))
+					{
+						REX::WARN("devbench: input event pool full; dropped button {}", button.id);
+						continue;
+					}
+					if (event.value == 0.0F || event.heldSecs == 0.0F)
+						LogEdge(queue, button.id, event.value != 0.0F);
+				}
+			}
+
+			std::mutex                    m_mutex;
+			tools::input::InjectedButtons m_buttons;
+			InputPollHook                 m_hook;
+		};
+
+		DispatchResult ApplyButton(Injection& a_injection, const ButtonCommand& a_command)
 		{
 			if (!a_command.gate || !a_command.gate->TryBegin())
 			{
@@ -151,6 +173,14 @@ namespace dvb::fallout4
 				return {
 					DispatchStatus::kUnavailable, -1, false,
 					"native keyboard input is unavailable outside Fallout 4 AE 1.11.240"
+				};
+			}
+
+			if (!a_injection.Installed())
+			{
+				return {
+					DispatchStatus::kUnavailable, -1, false,
+					"Fallout 4 input poll hooks are not installed"
 				};
 			}
 
@@ -188,60 +218,32 @@ namespace dvb::fallout4
 			{
 				// A physical press took over a synthetic hold. Do not inject an up that
 				// would contradict the hardware state; the physical release will emit it.
-				TrackHold(a_command);
+				a_injection.Release(a_command.key.scancode);
 				return {
 					DispatchStatus::kApplied, game::CurrentFrame(), true,
 					"synthetic lease released without injecting up because the physical key is down"
 				};
 			}
 
-			auto* queue = InputQueue();
-			if (!queue)
-			{
-				return {
-					DispatchStatus::kUnavailable, -1, false,
-					"Fallout 4 BSInputEventQueue is unavailable"
-				};
-			}
-
-			const auto appended = AppendButton(
-				queue, *device, button.id, a_command.down ? 1.0F : 0.0F,
-				a_command.down ? 0.0F : a_command.heldSecs);
-			if (appended == Append::kPoolFull)
-			{
-				return {
-					DispatchStatus::kQueueFull, game::CurrentFrame(), false,
-					"Fallout 4 button event pool is full; native dispatch was not appended"
-				};
-			}
-			if (appended == Append::kRaced)
-			{
-				// Do not retry an uncertain mutation: another producer changed the
-				// generation during the observation window, so our event may already be
-				// present. Preserve/retire the lease as if applied and surface uncertainty.
-				TrackHold(a_command);
-				return {
-					DispatchStatus::kUnknown, game::CurrentFrame(), false,
-					"Fallout 4 input queue changed concurrently; native dispatch outcome "
-					"is uncertain and will not be retried"
-				};
-			}
-
-			TrackHold(a_command);
+			// The next engine poll emits the edge, then repeats while held.
+			if (a_command.down)
+				a_injection.Press(a_command.key.scancode);
+			else
+				a_injection.Release(a_command.key.scancode);
 			return { DispatchStatus::kApplied, game::CurrentFrame(), false, {} };
 		}
 
-		DispatchSubmission DispatchButton(ButtonCommand a_command)
+		DispatchSubmission DispatchButton(Injection& a_injection, ButtonCommand a_command)
 		{
 			const auto completion = a_command.complete;
 			try
 			{
 				const auto value = MainThread::RunAndWait(
-					[command = std::move(a_command)]() mutable -> json {
+					[&a_injection, command = std::move(a_command)]() mutable -> json {
 						DispatchResult result;
 						try
 						{
-							result = ApplyButton(command);
+							result = ApplyButton(a_injection, command);
 						}
 						catch (const std::exception& a_exception)
 						{
@@ -298,13 +300,16 @@ namespace dvb::fallout4
 		}
 	}
 
-	tools::input::InputBackend MakeInputBackend(std::function<float()> a_timeScale)
+	tools::input::InputBackend MakeInputBackend()
 	{
-		g_timeScale = std::move(a_timeScale);
+		// The engine's poll hooks live as long as the backend's dispatcher.
+		const auto injection = std::make_shared<Injection>();
 		return tools::input::InputBackend{
 			.injection = "Fallout4.BSInputEventQueue",
 			.available = true,
-			.dispatch = &DispatchButton,
+			.dispatch = [injection](ButtonCommand a_command) {
+				return DispatchButton(*injection, std::move(a_command));
+			},
 			.pointerStatus = &MousePointerStatus,
 			.pointerMove = &MoveMousePointer,
 		};

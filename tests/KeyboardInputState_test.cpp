@@ -87,39 +87,60 @@ TEST_CASE("a mouse button holds its own lease, apart from the key with the same 
 	CHECK(leases.Size() == 2);
 }
 
-TEST_CASE("a held button repeats once per frame with game-time held seconds, never in its press frame")
+TEST_CASE("an injected key presses once at 0 secs then repeats and releases with its held time")
 {
-	HeldButtonRepeats held;
-	held.Press(0x11, 1000.0, 10);
-	CHECK(held.Due(1016.0, 10, 1.0F).empty());
+	InjectedButtons buttons;
+	buttons.Press(0x11);
 
-	auto due = held.Due(1032.0, 11, 1.0F);
-	CHECK(due.size() == 1);
-	if (due.size() == 1)
+	auto events = buttons.Poll(0.016F);
+	CHECK(events.size() == 1);
+	if (events.size() == 1)
 	{
-		CHECK(due[0].code == 0x11);
-		CHECK(due[0].heldSecs > 0.03F && due[0].heldSecs < 0.033F);
+		CHECK(events[0].code == 0x11);
+		CHECK(events[0].value == 1.0F);
+		CHECK(events[0].heldSecs == 0.0F);
 	}
-	// The task queue can run twice in a frame; the second run owes nothing.
-	CHECK(held.Due(1033.0, 11, 1.0F).empty());
 
-	// Slow motion halves what the engine counts as held.
-	due = held.Due(1132.0, 12, 0.5F);
-	CHECK(due.size() == 1);
-	if (due.size() == 1)
-		CHECK(due[0].heldSecs > 0.08F && due[0].heldSecs < 0.083F);
+	// Handlers read the current poll only, so a hold repeats every poll.
+	(void)buttons.Poll(0.016F);
+	events = buttons.Poll(0.016F);
+	CHECK(events.size() == 1);
+	if (events.size() == 1)
+	{
+		CHECK(events[0].value == 1.0F);
+		CHECK(events[0].heldSecs > 0.031F && events[0].heldSecs < 0.033F);
+	}
+
+	buttons.Release(0x11);
+	events = buttons.Poll(0.016F);
+	CHECK(events.size() == 1);
+	if (events.size() == 1)
+	{
+		CHECK(events[0].value == 0.0F);
+		CHECK(events[0].heldSecs > 0.031F && events[0].heldSecs < 0.033F);
+	}
+	CHECK(buttons.Empty());
+	CHECK(buttons.Poll(0.016F).empty());
 }
 
-TEST_CASE("a frozen clock still repeats above zero and a release stops the repeat")
+TEST_CASE("a tap released before any poll still reaches the engine as a press then a release")
 {
-	HeldButtonRepeats held;
-	held.Press(0x100, 0.0, 1);
-	const auto frozen = held.Due(500.0, 2, 0.0F);
-	CHECK(frozen.size() == 1);
-	if (!frozen.empty())
-		CHECK(frozen[0].heldSecs > 0.0F);
+	InjectedButtons buttons;
+	buttons.Press(0x100);
+	buttons.Release(0x100);
 
-	held.Release(0x100);
-	CHECK(held.Empty());
-	CHECK(held.Due(600.0, 3, 1.0F).empty());
+	auto events = buttons.Poll(0.0F);
+	CHECK(events.size() == 1);
+	if (events.size() == 1)
+		CHECK(events[0].value == 1.0F);
+
+	// A frozen poll delta must not turn the release into another press.
+	events = buttons.Poll(0.0F);
+	CHECK(events.size() == 1);
+	if (events.size() == 1)
+	{
+		CHECK(events[0].value == 0.0F);
+		CHECK(events[0].heldSecs > 0.0F);
+	}
+	CHECK(buttons.Empty());
 }

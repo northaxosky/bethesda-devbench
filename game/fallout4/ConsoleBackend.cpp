@@ -1,12 +1,10 @@
 #include "ConsoleBackend.h"
 
+#include "CallHook.h"
 #include "MainThread.h"
 #include "tools/BoundedTextLog.h"
 
-#include <array>
 #include <atomic>
-#include <cstring>
-#include <optional>
 
 namespace dvb::fallout4
 {
@@ -21,14 +19,6 @@ namespace dvb::fallout4
 		// The console menu empties the engine buffer, which also caps at 64 KB.
 		constexpr std::size_t kRecordedBytes = 1 << 20;
 
-		struct CallSite
-		{
-			REL::ID                        function;  // contains the call
-			std::array<std::ptrdiff_t, 3>  offset;    // OG, NG, AE; 0 = no site
-			REL::ID                        callee;
-			bool                           chainable;  // may wrap a foreign hook
-		};
-
 		const REL::ID kAddString{ 764, 2248593 };
 		const REL::ID kPrint{ 799546, 2248592 };
 		const REL::ID kPrintLine{ 1065300, 2248591 };
@@ -38,87 +28,6 @@ namespace dvb::fallout4
 		const CallSite kPrintToAddString{ kPrint, { 0x5F, 0x9E, 0x9E }, kAddString, true };
 		const CallSite kPrintLineToAddString{ kPrintLine, { 0, 0xA0, 0xA0 }, kAddString, true };
 		const CallSite kEchoToPrintLine{ kExecuteCommand, { 0x76, 0x89, 0x89 }, kPrintLine, false };
-
-		enum class SiteState
-		{
-			kExpected,
-			kForeignHook,
-			kChanged,
-		};
-
-		// A call into a stub outside the game's code is another plugin's hook.
-		SiteState InspectCallSite(std::uintptr_t a_site, std::uintptr_t a_target)
-		{
-			const auto* bytes = reinterpret_cast<const std::uint8_t*>(a_site);
-			if (bytes[0] != 0xE8)
-				return SiteState::kChanged;
-			std::int32_t displacement;
-			std::memcpy(&displacement, bytes + 1, sizeof(displacement));
-			const auto destination = a_site + 5 + displacement;
-			if (destination == a_target)
-				return SiteState::kExpected;
-			const auto text = REX::FModule::GetExecutingModule().GetSection(".text");
-			const bool inGame = destination >= text.GetAddress() &&
-			                    destination < text.GetAddress() + text.GetSize();
-			return inGame ? SiteState::kChanged : SiteState::kForeignHook;
-		}
-
-		template <class>
-		class CallHook;
-
-		// Patches a call site that calls the expected function or a hook on it.
-		template <class R, class... T>
-		class CallHook<R(T...)>
-		{
-		public:
-			CallHook() = default;
-			CallHook(const CallHook&) = delete;
-			CallHook& operator=(const CallHook&) = delete;
-
-			~CallHook() { Disable(); }
-
-			void Disable()
-			{
-				if (m_hook && m_hook->GetEnabled())
-					m_hook->Disable();
-			}
-
-			bool Install(const char* a_name, const CallSite& a_site, R (*a_function)(T...))
-			{
-				const auto offset = a_site.offset[static_cast<std::size_t>(REX::FModule::GetRuntimeIndex())];
-				if (!offset)
-					return false;
-				const auto address = a_site.function.address() + offset;
-				switch (InspectCallSite(address, a_site.callee.address()))
-				{
-				case SiteState::kChanged:
-					REX::WARN("devbench: {}: call site bytes differ, not patched", a_name);
-					return false;
-				case SiteState::kForeignHook:
-					if (!a_site.chainable)
-					{
-						REX::WARN("devbench: {}: another plugin's hook, not patched", a_name);
-						return false;
-					}
-					REX::INFO("devbench: {}: chaining onto another plugin's hook", a_name);
-					break;
-				case SiteState::kExpected:
-					break;
-				}
-				m_hook.emplace(a_name, a_site.function, offset, a_function);
-				if (!m_hook->Init() || !m_hook->Enable())
-				{
-					m_hook.reset();
-					return false;
-				}
-				return true;
-			}
-
-			R operator()(T... a_args) const { return (*m_hook)(a_args...); }
-
-		private:
-			std::optional<REL::THook<R(T...)>> m_hook;
-		};
 
 		// Records console prints and keeps typed lines out of printf.
 		class ConsolePrintHooks

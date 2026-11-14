@@ -41,35 +41,47 @@ namespace dvb::tools::input
 	const char* CodeDomainOf(std::uint16_t a_code);
 	const char* EngineDeviceName(EngineDevice a_device);
 
-	// Holds need a repeat event per frame; the press stays one edge at 0 secs.
-	class HeldButtonRepeats
+	// One button event the engine's poll emits for a synthetic key.
+	struct InjectedEvent
+	{
+		std::uint16_t code = 0;
+		float         value = 0.0F;
+		// Never 0 after the press, which would read as a press.
+		float         heldSecs = 0.0F;
+	};
+
+	// A synthetic key as a physical one reaches the engine: a press at 0 secs,
+	// a repeat per poll (handlers act on the current poll's events only), then a
+	// release carrying the held time. Not thread-safe.
+	class InjectedButtons
 	{
 	public:
-		struct Repeat
+		void Press(std::uint16_t a_code);
+		// Takes effect once the press has been emitted by a poll.
+		void Release(std::uint16_t a_code);
+
+		// One engine poll; a_deltaSecs is the engine's own poll delta.
+		[[nodiscard]] std::vector<InjectedEvent> Poll(float a_deltaSecs);
+
+		[[nodiscard]] bool Empty() const noexcept { return m_buttons.empty(); }
+
+	private:
+		enum class Phase
+		{
+			kPress,
+			kHeld,
+			kRelease,
+		};
+
+		struct Button
 		{
 			std::uint16_t code = 0;
-			// Game seconds since the press; never 0, which would read as a press.
+			Phase         phase = Phase::kPress;
+			bool          releaseQueued = false;
 			float         heldSecs = 0.0F;
 		};
 
-		void Press(std::uint16_t a_code, double a_wallMs, int a_frame);
-		void Release(std::uint16_t a_code);
-
-		// Held time grows at a_timeScale, as the engine's own clock does.
-		[[nodiscard]] std::vector<Repeat> Due(double a_wallMs, int a_frame, float a_timeScale);
-
-		[[nodiscard]] bool Empty() const noexcept { return m_held.empty(); }
-
-	private:
-		struct Held
-		{
-			std::uint16_t code = 0;
-			double        heldSecs = 0.0;
-			double        lastWallMs = 0.0;
-			int           lastFrame = -1;
-		};
-
-		std::vector<Held> m_held;
+		std::vector<Button> m_buttons;
 	};
 
 	struct KeyboardLease

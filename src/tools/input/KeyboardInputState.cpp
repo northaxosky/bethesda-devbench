@@ -1,7 +1,5 @@
 #include "KeyboardInputState.h"
 
-#include "GameClock.h"
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -257,33 +255,47 @@ namespace dvb::tools::input
 		return leases_;
 	}
 
-	void HeldButtonRepeats::Press(std::uint16_t a_code, double a_wallMs, int a_frame)
+	void InjectedButtons::Press(std::uint16_t a_code)
 	{
-		Release(a_code);
-		// The press frame counts as already served.
-		m_held.push_back({ a_code, 0.0, a_wallMs, a_frame });
+		std::erase_if(m_buttons, [a_code](const Button& a_button) { return a_button.code == a_code; });
+		m_buttons.push_back({ a_code });
 	}
 
-	void HeldButtonRepeats::Release(std::uint16_t a_code)
+	void InjectedButtons::Release(std::uint16_t a_code)
 	{
-		std::erase_if(m_held, [a_code](const Held& a_held) { return a_held.code == a_code; });
-	}
-
-	std::vector<HeldButtonRepeats::Repeat> HeldButtonRepeats::Due(
-		double a_wallMs, int a_frame, float a_timeScale)
-	{
-		const double scale = SanitizedTimeScale(a_timeScale);
-		std::vector<Repeat> due;
-		for (auto& held : m_held)
+		for (auto& button : m_buttons)
 		{
-			if (a_frame >= 0 && held.lastFrame == a_frame)
+			if (button.code != a_code)
 				continue;
-			held.heldSecs += std::max(0.0, a_wallMs - held.lastWallMs) / 1000.0 * scale;
-			held.lastWallMs = a_wallMs;
-			held.lastFrame = a_frame;
-			due.push_back({ held.code, std::max(0.001F, static_cast<float>(held.heldSecs)) });
+			if (button.phase == Phase::kHeld)
+				button.phase = Phase::kRelease;
+			else
+				button.releaseQueued = true;
 		}
-		return due;
+	}
+
+	std::vector<InjectedEvent> InjectedButtons::Poll(float a_deltaSecs)
+	{
+		constexpr float kMinHeldSecs = 0.001F;
+		std::vector<InjectedEvent> events;
+		std::erase_if(m_buttons, [&](Button& a_button) {
+			switch (a_button.phase)
+			{
+			case Phase::kPress:
+				events.push_back({ a_button.code, 1.0F, 0.0F });
+				a_button.phase = a_button.releaseQueued ? Phase::kRelease : Phase::kHeld;
+				return false;
+			case Phase::kHeld:
+				a_button.heldSecs += std::max(0.0F, a_deltaSecs);
+				events.push_back({ a_button.code, 1.0F, std::max(kMinHeldSecs, a_button.heldSecs) });
+				return false;
+			case Phase::kRelease:
+				events.push_back({ a_button.code, 0.0F, std::max(kMinHeldSecs, a_button.heldSecs) });
+				return true;
+			}
+			return false;
+		});
+		return events;
 	}
 
 	EngineButton EngineButtonOf(std::uint16_t a_code)
