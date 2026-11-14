@@ -1,5 +1,6 @@
 #include "CameraTool.h"
 
+#include "tools/Angles.h"
 #include "tools/ToolPermissions.h"
 
 #include <algorithm>
@@ -150,7 +151,7 @@ namespace dvb::tools
 			CameraFrame::Options options;
 			options.side = *side;
 			if (const auto v = ReadOptionalNumber(a_args, "aroundDeg"))
-				options.aroundRad = *v * CameraFrame::kDegToRad;
+				options.aroundRad = *v * kDegToRad;
 			if (const auto v = ReadOptionalNumber(a_args, "distance"))
 				options.distance = *v;
 			if (const auto v = ReadOptionalNumber(a_args, "distanceScale"))
@@ -158,7 +159,7 @@ namespace dvb::tools
 			if (const auto v = ReadOptionalNumber(a_args, "eyeHeight"))
 				options.eyeFraction = *v;
 			if (const auto v = ReadOptionalNumber(a_args, "pitchDeg"))
-				options.pitchRad = *v * CameraFrame::kDegToRad;
+				options.pitchRad = *v * kDegToRad;
 			if (const auto problem = CameraFrame::Validate(options))
 				throw ToolError(400, std::format("camera frame {}", *problem));
 

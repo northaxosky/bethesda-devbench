@@ -7,19 +7,16 @@
 #include "game/skyrimse/Lifecycle.h"
 #include "game/skyrimse/inspection/Form.h"
 #include "game/skyrimse/vr/VRInput.h"
+#include "tools/Angles.h"
 
 #include <RE/Skyrim.h>
 
 #include <mutex>
-#include <numbers>
 
 namespace dvb::skyrimse::recording
 {
 	namespace
 	{
-		constexpr double kRadiansToDegrees =
-			180.0 / std::numbers::pi_v<double>;
-
 		std::mutex g_activityMutex;
 		EventBus*  g_activityEvents = nullptr;
 
@@ -185,8 +182,8 @@ namespace dvb::skyrimse::recording
 							{ "x", position.x },
 							{ "y", position.y },
 							{ "z", position.z },
-							{ "yaw", static_cast<double>(player->GetAngleZ()) * kRadiansToDegrees },
-							{ "pitch", static_cast<double>(player->GetAngleX()) * kRadiansToDegrees },
+							{ "yaw", static_cast<double>(player->GetAngleZ()) * tools::kRadToDeg },
+							{ "pitch", static_cast<double>(player->GetAngleX()) * tools::kRadToDeg },
 						} },
 				};
 				if (const auto calendar = RE::Calendar::GetSingleton())
@@ -202,8 +199,8 @@ namespace dvb::skyrimse::recording
 							position.x,
 							position.y,
 							position.z,
-							static_cast<double>(player->GetAngleZ()) * kRadiansToDegrees,
-							static_cast<double>(player->GetAngleX()) * kRadiansToDegrees,
+							static_cast<double>(player->GetAngleZ()) * tools::kRadToDeg,
+							static_cast<double>(player->GetAngleX()) * tools::kRadToDeg,
 						}) },
 					{ "scene", std::move(scene) },
 					{ "tracking", vrinput::ObserveVRTrackedSet() },

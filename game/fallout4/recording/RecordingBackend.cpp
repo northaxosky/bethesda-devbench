@@ -6,16 +6,12 @@
 #include "game/fallout4/Lifecycle.h"
 #include "game/fallout4/LivePlayer.h"
 #include "game/fallout4/inspection/Form.h"
-
-#include <numbers>
+#include "tools/Angles.h"
 
 namespace dvb::fallout4
 {
 	namespace
 	{
-		constexpr double kRadiansToDegrees =
-			180.0 / std::numbers::pi_v<double>;
-
 		std::string FormIdentifier(const json& a_identity)
 		{
 			if (!a_identity.is_object())
@@ -30,11 +26,7 @@ namespace dvb::fallout4
 			return {};
 		}
 
-		constexpr double kDegreesToRadians =
-			std::numbers::pi_v<double> / 180.0;
-
-		// Position and angle are written back to back on the main thread, so the
-		// frame never sees a half-applied pose. Nothing is kept across frames.
+		// One main-thread step so a frame never sees a half-applied pose.
 		tools::recording::PoseApply ApplyPose(const tools::recording::Pose& a_pose)
 		{
 			using tools::recording::PoseApply;
@@ -49,8 +41,8 @@ namespace dvb::fallout4
 					static_cast<float>(a_pose.y), static_cast<float>(a_pose.z) },
 				true);
 			auto angle = player->data.angle;
-			angle.x = static_cast<float>(a_pose.pitchDeg * kDegreesToRadians);
-			angle.z = static_cast<float>(a_pose.yawDeg * kDegreesToRadians);
+			angle.x = static_cast<float>(a_pose.pitchDeg * tools::kDegToRad);
+			angle.z = static_cast<float>(a_pose.yawDeg * tools::kDegToRad);
 			player->SetAngleOnReference(angle);
 			return PoseApply::kApplied;
 		}
@@ -84,10 +76,10 @@ namespace dvb::fallout4
 							{ "z", position.z },
 							{ "yaw",
 								static_cast<double>(player->data.angle.z) *
-									kRadiansToDegrees },
+									tools::kRadToDeg },
 							{ "pitch",
 								static_cast<double>(player->data.angle.x) *
-									kRadiansToDegrees },
+									tools::kRadToDeg },
 						} },
 				};
 				if (const auto calendar = RE::Calendar::GetSingleton();
@@ -107,9 +99,9 @@ namespace dvb::fallout4
 							position.y,
 							position.z,
 							static_cast<double>(player->data.angle.z) *
-								kRadiansToDegrees,
+								tools::kRadToDeg,
 							static_cast<double>(player->data.angle.x) *
-								kRadiansToDegrees,
+								tools::kRadToDeg,
 						}) },
 					{ "scene", std::move(scene) },
 				};

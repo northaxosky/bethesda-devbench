@@ -1,6 +1,7 @@
 #pragma once
 
-#include <numbers>
+#include "tools/Angles.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -53,7 +54,6 @@ namespace dvb::tools::CameraFrame
 
 	inline constexpr double kDefaultHeight = 128.0;
 	inline constexpr double kDistanceFactor = 1.4;
-	inline constexpr double kDegToRad = std::numbers::pi / 180.0;
 	inline constexpr double kMaxPitchDeg = 89.0;
 	inline constexpr double kMaxPitch = kMaxPitchDeg * kDegToRad;
 	inline constexpr double kMaxEyeFraction = 2.0;
