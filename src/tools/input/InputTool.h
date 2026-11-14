@@ -92,8 +92,7 @@ namespace dvb::tools::input
 		bool                                             available = false;
 		std::function<DispatchSubmission(ButtonCommand)> dispatch;
 
-		// Engine button for a key code; empty means the key cannot be injected.
-		// Unset keeps the scan code as the engine id.
+		// Empty refuses the key; unset keeps the scan code as the engine id.
 		std::function<std::optional<EngineButton>(std::uint16_t)> engineButton;
 
 		std::optional<EngineButton> EngineButtonFor(std::uint16_t a_code) const

@@ -253,6 +253,15 @@ namespace dvb::tools::input
 			watchdog = std::thread([self] { self->WatchdogLoop(); });
 		}
 
+		KeyboardKey ParseInjectableKey(const json& a_args) const
+		{
+			auto key = ParseKey(a_args);
+			if (!backend.EngineButtonFor(key.scancode))
+				throw ToolError(400,
+					std::format("key '{}' cannot be injected in {}", key.name, backend.gameName));
+			return key;
+		}
+
 		json KeyJson(const KeyboardKey& a_key) const
 		{
 			json result{ { "key", a_key.name }, { "scancode", a_key.scancode } };
@@ -571,7 +580,7 @@ namespace dvb::tools::input
 								{ "mouseButtons",
 									json{
 										{ "codeBase", kMouseCodeBase },
-										{ "codeDomain", EngineButtonOf(kMouseCodeBase).codeDomain },
+										{ "codeDomain", backend.EngineButtonFor(kMouseCodeBase)->codeDomain },
 										{ "engineDevice", EngineDeviceName(EngineDevice::kMouse) },
 										{ "keys", json::array({ "mouseLeft", "mouseRight", "mouseMiddle" }) },
 									} },
@@ -806,7 +815,7 @@ namespace dvb::tools::input
 				}
 				else
 				{
-					event.key = ParseKey(value);
+					event.key = ParseInjectableKey(value);
 					if (event.action == "tap")
 					{
 						if (balanced.contains(event.key->scancode))
@@ -1237,14 +1246,14 @@ namespace dvb::tools::input
 
 			const auto owner = ResolveOwner(a_args, a_context);
 			if (action == "down")
-				return state_->Down(ParseKey(a_args), owner,
+				return state_->Down(state_->ParseInjectableKey(a_args), owner,
 					BoundedInteger(
 						a_args, "maxHoldMs", kDefaultMaxHoldMs, 100, kMaximumMaxHoldMs));
 			if (action == "up")
 				return state_->Up(ParseKey(a_args), owner,
 					a_context.internal && BooleanArgument(a_args, "force", false));
 			if (action == "tap")
-				return state_->Tap(ParseKey(a_args), owner,
+				return state_->Tap(state_->ParseInjectableKey(a_args), owner,
 					BoundedInteger(a_args, "durationMs", kDefaultTapMs, 10, 5000));
 			if (action == "sequence")
 				return state_->Sequence(a_args, owner);

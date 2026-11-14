@@ -321,3 +321,36 @@ TEST_CASE("unbalanced sequence fails before any native mutation")
 	CHECK(fake.dispatchCount == 0);
 	service->Shutdown();
 }
+
+TEST_CASE("unmapped keys are refused before any native mutation")
+{
+	EventBus    events;
+	FakeBackend fake;
+	auto        backend = fake.Backend();
+	backend.engineButton = [](std::uint16_t) { return std::optional<EngineButton>{}; };
+	auto service = std::make_shared<InputService>(events, true, std::move(backend));
+	service->SetReady(true);
+
+	ToolRegistry        registry;
+	const std::weak_ptr weak = service;
+	registry.Register(BuildInputDescriptor(), [weak](const auto& a_args, const auto& a_context) {
+		return weak.lock()->Handle(a_args, a_context);
+	});
+	const auto down = registry.Invoke(
+		"input", nlohmann::json{ { "action", "down" }, { "key", "d" } }, Owner("one"));
+	CHECK(!down.ok);
+	CHECK(down.errorCode == 400);
+
+	const auto sequence = registry.Invoke("input",
+		nlohmann::json{
+			{ "action", "sequence" },
+			{ "events", nlohmann::json::array({
+							{ { "action", "tap" }, { "key", "d" } },
+						}) },
+		},
+		Owner("one"));
+	CHECK(!sequence.ok);
+	CHECK(sequence.errorCode == 400);
+	CHECK(fake.dispatchCount == 0);
+	service->Shutdown();
+}

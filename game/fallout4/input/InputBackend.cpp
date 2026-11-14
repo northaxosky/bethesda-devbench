@@ -28,8 +28,7 @@ namespace dvb::fallout4
 		using AddButtonEvent_t =
 			void(void*, std::int32_t, std::int32_t, std::uint32_t, float, float);
 
-		// Poll ID 2268454 diffs the key bytes at +0x70; read only, never fake them.
-		// The table is indexed by virtual-key code.
+		// Poll ID 2268454 diffs the VK-indexed bytes at +0x70; read, never fake.
 		bool PhysicalKeyDown(const RE::BSInputDevice* a_device, std::uint16_t a_virtualKey)
 		{
 			return *(reinterpret_cast<const std::uint8_t*>(a_device) +
