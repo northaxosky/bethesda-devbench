@@ -2,6 +2,7 @@
 
 #include "GameState.h"
 #include "MainThread.h"
+#include "game/fallout4/FrameTasks.h"
 #include "game/fallout4/Lifecycle.h"
 #include "game/fallout4/LivePlayer.h"
 #include "game/fallout4/inspection/Form.h"
@@ -27,6 +28,31 @@ namespace dvb::fallout4
 				formId != a_identity.end() && formId->is_string())
 				return formId->get<std::string>();
 			return {};
+		}
+
+		constexpr double kDegreesToRadians =
+			std::numbers::pi_v<double> / 180.0;
+
+		// Position and angle are written back to back on the main thread, so the
+		// frame never sees a half-applied pose. Nothing is kept across frames.
+		tools::recording::PoseApply ApplyPose(const tools::recording::Pose& a_pose)
+		{
+			using tools::recording::PoseApply;
+			const auto live = ReadLivePlayer();
+			if (live.inMainMenu)
+				return PoseApply::kWorldLeft;
+			if (!live.player || !live.readiness.loaded)
+				return PoseApply::kNotReady;
+			auto* player = live.player;
+			player->SetPosition(
+				RE::NiPoint3{ static_cast<float>(a_pose.x),
+					static_cast<float>(a_pose.y), static_cast<float>(a_pose.z) },
+				true);
+			auto angle = player->data.angle;
+			angle.x = static_cast<float>(a_pose.pitchDeg * kDegreesToRadians);
+			angle.z = static_cast<float>(a_pose.yawDeg * kDegreesToRadians);
+			player->SetAngleOnReference(angle);
+			return PoseApply::kApplied;
 		}
 
 		json Snapshot()
@@ -175,6 +201,7 @@ namespace dvb::fallout4
 	{
 		return {
 			.snapshot = &Snapshot,
+			.poseDriver = { .onFrame = &FrameTasks::Subscribe, .applyPose = &ApplyPose },
 			.transition = &Transition,
 		};
 	}
