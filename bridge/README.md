@@ -206,7 +206,7 @@ Failures come from real signals; the ceiling is only a safety net.
 | `actionsDisabled` | native game actions are disabled in the plugin config |
 | `eventHistoryLost` | the event ring dropped events the wait needed |
 | `uncorrelated` | the receipt had no field to correlate a client `await` event against |
-| `unavailable` | the listener went away, the instance changed, or the await endpoint is missing |
+| `unavailable` | the listener went away, the instance changed, the await endpoint is missing, or the helper died or ownership ended mid-wait |
 | `cancelled` | MCP request cancellation or `cancel` |
 | `ceiling` | `ceilingMs` passed without any other signal |
 
@@ -295,8 +295,9 @@ against their linked executable and launched through the alias. The client does
 not fall back to Windows PowerShell 5.1 and never uses `-ExecutionPolicy Bypass`.
 
 EOF and bridge shutdown release native handles/lease; they do not kill the game
-or MO2. If the helper exits on its own, the next session call spawns a new one;
-`stop` reclaims a game it left running. The standalone build uses the project-local Bun package only.
+or MO2. If the helper exits on its own, the next `start`, `run` or `stop` spawns
+a new one; `stop` reclaims a game it left running. The standalone build uses the
+project-local Bun package only.
 
 ## Plugin contract required by the bridge
 

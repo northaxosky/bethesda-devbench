@@ -177,14 +177,20 @@ export class WaitSignals {
 
   private async armOwned(owned: OwnedSignals): Promise<void> {
     const { crash } = owned;
-    this.cleanups.push(
-      owned.exits.onGameExit((exit) => {
+    owned.exits.gameExited.then(
+      (exit) => {
+        // Handlers outlive dispose(); a finished wait skips the scan.
+        if (this.signal.aborted) return;
         // One scan so a crash is classified as crashed, not exited.
         void crash.scan().catch(() => undefined).then((path) => {
           if (path) this.fail("crashed", { path, pid: exit.pid, exitCode: exit.exitCode });
           else this.fail("exited", { pid: exit.pid, exitCode: exit.exitCode });
         });
-      }),
+      },
+      // A disposed tracker means the helper or ownership is gone.
+      (error: unknown) => {
+        this.fail("unavailable", errorMessage(error));
+      },
     );
     if (crash.active) {
       awaitFileProbe({

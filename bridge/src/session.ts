@@ -915,13 +915,8 @@ export class SessionController {
     };
   }
 
-  // A helper failure is a cleanup result, so a job keeps its own report.
-  private async cleanup(force: boolean, context: CallContext): Promise<JsonObject> {
-    try {
-      return await this.closeOwned(force, context);
-    } catch (error) {
-      return { ok: false, reason: errorMessage(error) };
-    }
+  private cleanup(force: boolean, context: CallContext): Promise<JsonObject> {
+    return settleCleanup(this.closeOwned(force, context));
   }
 
   // Force terminates only after the stop ceiling passes.
@@ -1046,7 +1041,11 @@ export class SessionController {
     }
   }
 
-  private async releaseOwnership(): Promise<JsonObject> {
+  private releaseOwnership(): Promise<JsonObject> {
+    return settleCleanup(this.releaseOwned());
+  }
+
+  private async releaseOwned(): Promise<JsonObject> {
     if (!this.platform || !this.ownedProcess || this.ownershipReleased) {
       return { ok: false, reason: "no retained owned process" };
     }
@@ -1154,6 +1153,11 @@ export class SessionController {
     this.dropTracking(reason);
     this.logger(`devbench-bridge: platform helper lost (${reason}); the next call starts a new one`);
   }
+}
+
+// A helper failure is a cleanup result, so a job keeps its own report.
+function settleCleanup(work: Promise<JsonObject>): Promise<JsonObject> {
+  return work.catch((error: unknown) => ({ ok: false, reason: errorMessage(error) }));
 }
 
 function launchFailure(

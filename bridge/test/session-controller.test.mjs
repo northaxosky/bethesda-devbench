@@ -299,6 +299,17 @@ test("a helper that dies while stop waits for the game exit ends the stop at onc
   assert.equal(controller.status().ownership.owned, false);
 });
 
+test("a helper that dies while start waits for canLoad fails the start at once", async (t) => {
+  const { server, platform, controller } = await setup(t, { server: { ready: false } });
+  const starting = controller.handle({ action: "start" });
+  await server.nextHold().catch(() => undefined);
+  platform.emit({ event: "helperExited", reason: "helper exited (code=9)" });
+  const started = await starting;
+  assert.equal(started.value.ok, false);
+  assert.equal(started.value.reason, "unavailable");
+  assert.equal(started.value.detail, "helper exited (code=9)");
+});
+
 test("force stops a game after an uncertain mutation and clears the uncertainty", async (t) => {
   const { platform, controller } = await setup(t, { server: { dropLoad: true } });
   const result = await controller.handle(RUN);
