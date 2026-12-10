@@ -1128,8 +1128,22 @@ export class SessionController {
   }
 
   private getPlatform(): NativePlatform {
-    this.platform ??= this.options.platformFactory();
+    if (!this.platform) {
+      const platform = this.options.platformFactory();
+      platform.onEvent((event) => {
+        if (event.event === "helperExited") this.dropPlatform(event.reason);
+      });
+      this.platform = platform;
+    }
     return this.platform;
+  }
+
+  // Its handles died with it; stop reclaims a surviving game via a new helper.
+  private dropPlatform(reason: string): void {
+    this.platform = undefined;
+    if (this.ownedProcess) this.ownershipReleased = true;
+    this.dropTracking();
+    this.logger(`devbench-bridge: platform helper lost (${reason}); the next call starts a new one`);
   }
 }
 

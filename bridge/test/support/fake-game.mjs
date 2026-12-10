@@ -67,7 +67,7 @@ export function createController(fixture, platform, timings = {}) {
   });
   return new SessionController({
     config,
-    platformFactory: () => platform,
+    platformFactory: typeof platform === "function" ? platform : () => platform,
     remoteFactory: () => remoteFor(fixture),
     timings: { stallMs: 30_000, ceilingMs: 20_000, stopCeilingMs: 20_000, ...timings },
   });

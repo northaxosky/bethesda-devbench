@@ -295,7 +295,8 @@ against their linked executable and launched through the alias. The client does
 not fall back to Windows PowerShell 5.1 and never uses `-ExecutionPolicy Bypass`.
 
 EOF and bridge shutdown release native handles/lease; they do not kill the game
-or MO2. The standalone build uses the project-local Bun package only.
+or MO2. If the helper exits on its own, the next session call spawns a new one;
+`stop` reclaims a game it left running. The standalone build uses the project-local Bun package only.
 
 ## Plugin contract required by the bridge
 

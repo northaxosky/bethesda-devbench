@@ -62,7 +62,9 @@ export type PlatformEvent =
       creationTime: string;
       exitCode: number | null;
     }
-  | { event: "shimExited"; pid: number };
+  | { event: "shimExited"; pid: number }
+  // The helper died unasked; every later call on it fails.
+  | { event: "helperExited"; reason: string };
 
 export interface CloseResult {
   exited: boolean;
@@ -109,6 +111,7 @@ export class WindowsSessionPlatform implements NativePlatform {
   private readonly listeners = new Set<(event: PlatformEvent) => void>();
   private nextId = 1;
   private closed = false;
+  private exitError: Error | undefined;
 
   constructor(
     scriptPath = resolvePlatformScript(),
@@ -131,9 +134,14 @@ export class WindowsSessionPlatform implements NativePlatform {
     this.child.stderr.on("data", (chunk: Buffer) => {
       process.stderr.write(chunk);
     });
-    this.child.once("error", (error) => this.failAll(error));
+    this.child.stdin.on("error", (error) => {
+      this.exited(new Error(`Windows session helper input failed: ${error.message}`));
+    });
+    this.child.once("error", (error) => {
+      this.exited(new Error(`Windows session helper failed: ${error.message}`));
+    });
     this.child.once("exit", (code, signal) => {
-      this.failAll(
+      this.exited(
         new Error(
           `Windows session helper exited (code=${String(code)}, signal=${String(signal)})`,
         ),
@@ -207,6 +215,7 @@ export class WindowsSessionPlatform implements NativePlatform {
     fields: Record<string, unknown>,
     timeoutMs: number,
   ): Promise<unknown> {
+    if (this.exitError) return Promise.reject(this.exitError);
     if (this.closed) {
       return Promise.reject(new Error("Windows session helper is closed"));
     }
@@ -221,11 +230,11 @@ export class WindowsSessionPlatform implements NativePlatform {
         );
       }, timeoutMs);
       this.pending.set(id, { resolve: resolvePromise, reject, timeout });
+      // A failed write means the pipe is gone; exited() rejects this call too.
       this.child.stdin.write(`${JSON.stringify({ id, op, ...fields })}\n`, (error) => {
-        if (!error) return;
-        clearTimeout(timeout);
-        this.pending.delete(id);
-        reject(error);
+        if (error) {
+          this.exited(new Error(`Windows session helper input failed: ${error.message}`));
+        }
       });
     });
   }
@@ -300,7 +309,19 @@ export class WindowsSessionPlatform implements NativePlatform {
       );
       return;
     }
+    this.emit(event);
+  }
+
+  private emit(event: PlatformEvent): void {
     for (const listener of [...this.listeners]) listener(event);
+  }
+
+  // Only an exit after shutdown() is expected; any other one is reported.
+  private exited(error: Error): void {
+    if (this.exitError) return;
+    this.exitError = error;
+    this.failAll(error);
+    if (!this.closed) this.emit({ event: "helperExited", reason: error.message });
   }
 
   private failAll(error: Error): void {

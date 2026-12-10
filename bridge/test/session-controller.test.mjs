@@ -3,6 +3,7 @@ import { appendFile, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
+import { WindowsSessionPlatform } from "../dist/platform.js";
 import {
   FakePlatform,
   createController,
@@ -259,6 +260,25 @@ test("stopping a reclaimed game whose shim is gone does not wait for shim exit",
   assert.equal(stop.isError, false, JSON.stringify(stop.value));
   assert.equal(stop.value.shimExited, true);
   assert.ok(performance.now() - started < 5_000, "stop waited on the ceiling");
+});
+
+test("a helper that exits fails its pending call and is replaced on the next call", async (t) => {
+  const fixture = await createFixture(t);
+  const script = join(fixture.root, "exiting-helper.ps1");
+  await writeFile(script, "exit 7\n");
+  const helpers = [];
+  const controller = createController(fixture, () => {
+    const helper = new WindowsSessionPlatform(script);
+    helpers.push(helper);
+    return helper;
+  });
+  t.after(() => controller.shutdown());
+  for (const spawned of [1, 2]) {
+    const stop = await controller.handle({ action: "stop" });
+    assert.equal(stop.isError, true);
+    assert.match(stop.value.reason, /Windows session helper exited \(code=7/);
+    assert.equal(helpers.length, spawned);
+  }
 });
 
 test("force stops a game after an uncertain mutation and clears the uncertainty", async (t) => {
