@@ -10,7 +10,9 @@ export class ExitTracker {
   readonly gameExited: Promise<GameExit>;
   readonly shimExited: Promise<void>;
   private resolveGameExited!: (exit: GameExit) => void;
+  private rejectGameExited!: (error: Error) => void;
   private markShimExited!: () => void;
+  private rejectShimExited!: (error: Error) => void;
   private exit: GameExit | undefined;
   private readonly listeners = new Set<(exit: GameExit) => void>();
   private readonly unsubscribe: () => void;
@@ -19,12 +21,17 @@ export class ExitTracker {
     private readonly platform: Pick<NativePlatform, "onEvent" | "status">,
     private readonly process: { pid: number },
   ) {
-    this.gameExited = new Promise((resolve) => {
+    this.gameExited = new Promise((resolve, reject) => {
       this.resolveGameExited = resolve;
+      this.rejectGameExited = reject;
     });
-    this.shimExited = new Promise((resolve) => {
+    this.shimExited = new Promise((resolve, reject) => {
       this.markShimExited = resolve;
+      this.rejectShimExited = reject;
     });
+    // dispose() rejects these even when no stop awaits them.
+    this.gameExited.catch(() => undefined);
+    this.shimExited.catch(() => undefined);
     this.unsubscribe = platform.onEvent((event) => {
       if (event.event === "gameExited" && event.pid === process.pid) {
         this.markGameExited({ pid: event.pid, exitCode: event.exitCode });
@@ -57,9 +64,13 @@ export class ExitTracker {
     if (!status.owned || status.shimRunning === false) this.markShimExited();
   }
 
-  dispose(): void {
+  // No event reaches a disposed tracker, so its pending waits end here.
+  dispose(reason = "exit tracking ended"): void {
     this.unsubscribe();
     this.listeners.clear();
+    const error = new Error(reason);
+    this.rejectGameExited(error);
+    this.rejectShimExited(error);
   }
 
   private markGameExited(exit: GameExit): void {

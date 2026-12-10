@@ -281,6 +281,24 @@ test("a helper that exits fails its pending call and is replaced on the next cal
   }
 });
 
+test("a helper that dies while stop waits for the game exit ends the stop at once", async (t) => {
+  const { platform, controller } = await setup(t, {
+    platform: { closeExits: false },
+    timings: { stopCeilingMs: 60_000 },
+  });
+  assert.equal((await controller.handle({ action: "start" })).value.ok, true);
+  const requestClose = platform.requestClose.bind(platform);
+  platform.requestClose = async () => {
+    const close = await requestClose();
+    setImmediate(() => platform.emit({ event: "helperExited", reason: "helper exited (code=9)" }));
+    return close;
+  };
+  const stop = await controller.handle({ action: "stop" });
+  assert.equal(stop.isError, true);
+  assert.equal(stop.value.reason, "helper exited (code=9)");
+  assert.equal(controller.status().ownership.owned, false);
+});
+
 test("force stops a game after an uncertain mutation and clears the uncertainty", async (t) => {
   const { platform, controller } = await setup(t, { server: { dropLoad: true } });
   const result = await controller.handle(RUN);

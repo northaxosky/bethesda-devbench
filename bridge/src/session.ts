@@ -838,8 +838,8 @@ export class SessionController {
     this.crashWatch = crash;
   }
 
-  private dropTracking(): void {
-    this.exits?.dispose();
+  private dropTracking(reason?: string): void {
+    this.exits?.dispose(reason);
     this.exits = undefined;
     this.crashWatch = undefined;
     this.ready = undefined;
@@ -915,8 +915,17 @@ export class SessionController {
     };
   }
 
-  // Force terminates only after the stop ceiling passes.
+  // A helper failure is a cleanup result, so a job keeps its own report.
   private async cleanup(force: boolean, context: CallContext): Promise<JsonObject> {
+    try {
+      return await this.closeOwned(force, context);
+    } catch (error) {
+      return { ok: false, reason: errorMessage(error) };
+    }
+  }
+
+  // Force terminates only after the stop ceiling passes.
+  private async closeOwned(force: boolean, context: CallContext): Promise<JsonObject> {
     const platform = this.platform;
     const exits = this.exits;
     const crashWatch = this.crashWatch;
@@ -1142,7 +1151,7 @@ export class SessionController {
   private dropPlatform(reason: string): void {
     this.platform = undefined;
     if (this.ownedProcess) this.ownershipReleased = true;
-    this.dropTracking();
+    this.dropTracking(reason);
     this.logger(`devbench-bridge: platform helper lost (${reason}); the next call starts a new one`);
   }
 }
