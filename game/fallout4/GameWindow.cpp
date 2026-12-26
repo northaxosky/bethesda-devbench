@@ -1,10 +1,10 @@
-#include "WindowFocus.h"
+#include "GameWindow.h"
 
 #include "platform/ProcessWindow.h"
 
 #include <atomic>
 
-namespace dvb::fallout4::WindowFocus
+namespace dvb::fallout4::GameWindow
 {
 	namespace
 	{

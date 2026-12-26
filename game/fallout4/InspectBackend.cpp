@@ -2,12 +2,12 @@
 
 #include "BackgroundRun.h"
 #include "GameState.h"
+#include "GameWindow.h"
 #include "LivePlayer.h"
 #include "Lifecycle.h"
 #include "MainThread.h"
 #include "Server.h"
 #include "Version.h"
-#include "WindowFocus.h"
 #include "inspection/Form.h"
 #include "inspection/Readers.h"
 #include "platform/ProcessWindow.h"
@@ -85,7 +85,7 @@ namespace dvb::fallout4
 									   { "postLoadSucceeded", lifecycle.postLoadSucceeded ? json(*lifecycle.postLoadSucceeded) : json(nullptr) },
 									   { "lastEvent", lifecycle.lastEvent.empty() ? json(nullptr) : json(lifecycle.lastEvent) },
 								   } },
-					{ "window", WindowFocus::Snapshot() },
+					{ "window", GameWindow::Snapshot() },
 					{ "alwaysActive", AlwaysActiveJson() },
 					{ "frame", game::CurrentFrame() },
 				};

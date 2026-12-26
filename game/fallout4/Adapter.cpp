@@ -2,10 +2,10 @@
 
 #include "ConsoleBackend.h"
 #include "GameBackend.h"
+#include "GameWindow.h"
 #include "InspectBackend.h"
 #include "Lifecycle.h"
 #include "Runtime.h"
-#include "WindowFocus.h"
 #include "camera/CameraBackend.h"
 #include "capture/CaptureBackend.h"
 #include "gfx/GfxBackend.h"
@@ -78,7 +78,7 @@ namespace dvb::fallout4
 			.timeScale = timeScale,
 			.onStarted =
 				[](ToolRegistry&, EventBus&, const Config& a_config) {
-					WindowFocus::Configure(a_config);
+					GameWindow::Configure(a_config);
 				},
 		};
 	}
