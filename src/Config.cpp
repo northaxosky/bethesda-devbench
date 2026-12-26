@@ -99,10 +99,10 @@ namespace dvb
 		logs::info(
 			"devbench: config enabled={} port={} logLevel={} allowConsoleCommands={} allowGameActions={} "
 			"allowControlActions={} allowPapyrusCalls={} "
-			"foregroundOnLaunch={} disablePowerThrottling={}",
+			"disablePowerThrottling={}",
 			config.enabled, config.port, config.logLevel, config.allowConsoleCommands,
 			config.allowGameActions, config.allowControlActions, config.allowPapyrusCalls,
-			config.foregroundOnLaunch, config.disablePowerThrottling);
+			config.disablePowerThrottling);
 		return config;
 	}
 }

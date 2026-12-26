@@ -75,12 +75,9 @@ The mutation opt-ins default to off and require a game restart:
 }
 ```
 
-Launched games start as a background window, which Windows 11 power-throttles and
-denies foreground scheduling. Two startup options, both default on, fix this:
-`foregroundOnLaunch` requests foreground once, without synthesized input, when the
-game window is first visible; `disablePowerThrottling` opts the process out of
-EcoQoS. `inspect` `kind=state` reports `window`: `foreground` (live),
-`foregroundRequested`, `foregroundResult` (`ok|failed|pending|skipped`), and
+DevBench never requests window focus. Windows 11 power-throttles a background
+game window; `disablePowerThrottling` (default on) opts the process out of EcoQoS.
+`inspect` `kind=state` reports `window`: `foreground` (live) and
 `powerThrottlingDisabled`. It also reports `alwaysActive` (live `bAlwaysActive`); `game getAlwaysActive|setAlwaysActive` read or set it.
 
 Use the companion for restart-surviving MCP, or connect directly to

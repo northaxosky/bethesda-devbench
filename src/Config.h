@@ -22,9 +22,8 @@ namespace dvb
 		bool        allowControlActions = false;
 		bool        allowPapyrusCalls = false;
 
-		// Background launches get EcoQoS throttling and no foreground scheduling.
-		bool foregroundOnLaunch = true;      ///< request foreground once the window is visible
-		bool disablePowerThrottling = true;  ///< opt the process out of EcoQoS throttling
+		// Background windows get EcoQoS throttling unless the process opts out.
+		bool disablePowerThrottling = true;
 
 		// In-game hotkeys (DXScanCode; 0 = disabled). Let recording/replay run with no
 		// MCP/REST client connected — the standalone-benchmark path. Ignored while the
