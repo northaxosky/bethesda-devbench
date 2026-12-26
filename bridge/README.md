@@ -116,8 +116,9 @@ authenticates that pending launch, starts the script extender inside MO2's VFS, 
 loader handle, and transfers an actual game handle to the broker. The shim
 waits for game exit so MO2/RootBuilder keeps its normal cleanup lifetime even
 if the bridge disconnects. Starting the shim without a pending controller
-launch fails without starting the script extender. Launcher failures are also
-written to `%LOCALAPPDATA%\devbench\launch-shim.log`.
+launch fails without starting the script extender. The shim opens no console
+window, so launcher failures are written to
+`%LOCALAPPDATA%\devbench\launch-shim.log`.
 
 `devbench.session` actions. Every call blocks until the real event and returns its
 result; nothing sleeps, polls, or needs REST. Long calls send MCP progress

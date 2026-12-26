@@ -43,6 +43,9 @@ const compilerArguments = [
   `/Fd${join(temporaryDirectory, "native-launch-shim.pdb")}`,
   source,
   "/link",
+  // A console subsystem shim opens a terminal window that takes focus.
+  "/SUBSYSTEM:WINDOWS",
+  "/ENTRY:wmainCRTStartup",
   "/DEBUG:FULL",
   "/OPT:REF",
   "/OPT:ICF",

@@ -1024,7 +1024,7 @@ namespace
 				nullptr,
 				nullptr,
 				FALSE,
-				0,
+				CREATE_NO_WINDOW,  // the loader is a console program
 				nullptr,
 				gameParent.c_str(),
 				&startup,
