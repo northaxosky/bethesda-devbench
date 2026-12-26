@@ -2,12 +2,14 @@
 
 #include <optional>
 
-// Main-thread only, like any engine setting access.
 namespace dvb::skyrimse::BackgroundRun
 {
 	// Live [General] bAlwaysActive; nullopt when the setting is absent.
 	std::optional<bool> AlwaysActive();
 
-	// Sets the running engine's value, not the INI file; false when absent.
+	// Main thread only; sets the engine's value, not the INI; false when absent.
 	bool SetAlwaysActive(bool a_enabled);
+
+	// Any thread. Assumes the Fallout 4 Main::Run gate: inactive, no bAlwaysActive.
+	bool UpdatesPaused();
 }

@@ -220,6 +220,7 @@ export async function startGameServer(fixture, options = {}) {
     scenarioDone: false,
     frame: 100,
     foreground: true,
+    paused: false,
   };
   const state = {
     identity,
@@ -381,6 +382,7 @@ export async function startGameServer(fixture, options = {}) {
     if (tool === "inspect" && args.kind === "health") {
       return json(response, {
         frame: game.frame, pendingTasks: 3, lastTaskFrame: 40, foreground: game.foreground,
+        paused: game.paused,
       });
     }
     if (tool === "menu" && args.action === "list") {

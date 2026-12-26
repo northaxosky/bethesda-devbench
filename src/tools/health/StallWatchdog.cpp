@@ -79,7 +79,6 @@ namespace dvb::tools::health
 							};
 							if (!change->resumed)
 							{
-								// Null when unknown; background stalls are expected.
 								payload["foreground"] = foreground ? json(foreground()) : json(nullptr);
 								const auto open = menus();
 								if (!open.empty())

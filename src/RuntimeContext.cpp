@@ -1,6 +1,7 @@
 #include "RuntimeContext.h"
 
 #include "io/WindowsPaths.h"
+#include "platform/ProcessWindow.h"
 
 #include <Windows.h>
 
@@ -74,6 +75,7 @@ namespace dvb
 			throw std::invalid_argument("runtime context requires a task enqueue provider");
 		if (!a_context.enqueueUiTask)
 			throw std::invalid_argument("runtime context requires a UI task enqueue provider");
+		platform::RecordMainThread();
 		const std::lock_guard lock(g_mutex);
 		g_context = std::make_shared<RuntimeContext>(std::move(a_context));
 	}

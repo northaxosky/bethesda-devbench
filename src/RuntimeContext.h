@@ -25,6 +25,7 @@ namespace dvb
 		std::function<bool(std::function<void()>)> a_enqueueTask,
 		std::function<bool(std::function<void()>)> a_enqueueUiTask);
 
+	// Call from plugin load on the main thread, which owns the game window.
 	void                  InitializeRuntimeContext(RuntimeContext a_context);
 	void                  ResetRuntimeContext();
 	const RuntimeContext& GetRuntimeContext();

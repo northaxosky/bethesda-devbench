@@ -147,7 +147,7 @@ test("the bridge's own reads opt out of reply hints but proxied calls do not", a
   assert.equal("noNotices" in forwarded.args, false);
 });
 
-test("a foreground main-thread stall fails the wait with the health snapshot", async (t) => {
+test("an unpaused main-thread stall fails the wait with the health snapshot", async (t) => {
   const { server, remote } = await setup(t);
   const pending = wait(remote, eventOccurred({ topic: "never" }), {
     timings: { stallMs: 40, ceilingMs: 10_000 },
@@ -168,27 +168,27 @@ test("a stall already in progress when the wait starts is detected from the ring
   assert.equal(result.reason, "stalled");
 });
 
-test("a stall while the window is in the background is reported, not failed", async (t) => {
+test("a stall while the engine is paused is reported, not failed", async (t) => {
   const { server, remote } = await setup(t);
-  server.game.foreground = false;
+  server.game.paused = true;
   const messages = [];
-  let sawBackground;
-  const background = new Promise((resolve) => { sawBackground = resolve; });
+  let sawPaused;
+  const paused = new Promise((resolve) => { sawPaused = resolve; });
   const pending = wait(remote, eventOccurred({ topic: "done" }), {
     timings: { stallMs: 30, ceilingMs: 10_000 },
     progress: (message) => {
       messages.push(message);
-      if (message.includes("(background)")) sawBackground();
+      if (message.includes("(paused)")) sawPaused();
     },
   });
   await server.nextHold();
   server.publish("health.stalled", { frame: 100, stalledForMs: 0, foreground: false });
-  await background;
+  await paused;
   server.publish("health.resumed", { frame: 101, stalledForMs: 60 });
   server.publish("done");
   const result = await pending;
   assert.equal(result.ok, true, JSON.stringify(result));
-  assert.ok(messages.some((message) => message.includes("(background)")), messages.join("|"));
+  assert.ok(messages.some((message) => message.includes("(paused)")), messages.join("|"));
 });
 
 async function ownedSignals(fixture, platform) {

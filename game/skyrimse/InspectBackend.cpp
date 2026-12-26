@@ -322,6 +322,7 @@ namespace dvb::skyrimse
 					{ "lastTaskFrame", MainThread::LastCompletedFrame() },
 					{ "pendingTasks", MainThread::PendingTasks() },
 					{ "foreground", platform::IsForegroundOwnedByCurrentProcess() },
+					{ "paused", BackgroundRun::UpdatesPaused() },
 					{ "lastLifecycle",
 						lifecycle.lastEvent.empty() ?
 							json(nullptr) :

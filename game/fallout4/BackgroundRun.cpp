@@ -1,9 +1,12 @@
 #include "BackgroundRun.h"
 
+#include "platform/ProcessWindow.h"
+
 namespace dvb::fallout4::BackgroundRun
 {
 	namespace
 	{
+		// Reads the setting list the engine filled at startup; safe off-thread.
 		RE::Setting* Find()
 		{
 			return RE::GetINISetting("bAlwaysActive:General");
@@ -23,5 +26,10 @@ namespace dvb::fallout4::BackgroundRun
 		if (setting)
 			setting->SetBinary(a_enabled);
 		return setting != nullptr;
+	}
+
+	bool UpdatesPaused()
+	{
+		return !AlwaysActive().value_or(false) && !platform::IsMainThreadActive();
 	}
 }

@@ -32,7 +32,7 @@ export function describeEvent(event: DevBenchEvent): string {
   }
   if (topic === "health.stalled" && typeof data.stalledForMs === "number") {
     const seconds = Math.round(data.stalledForMs / 1000);
-    return `stalled ${String(seconds)} s${data.foreground === false ? " (background)" : ""}`;
+    return `stalled ${String(seconds)} s`;
   }
   return topic;
 }

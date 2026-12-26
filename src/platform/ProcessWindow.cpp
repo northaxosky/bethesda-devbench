@@ -2,6 +2,8 @@
 
 #include <Windows.h>
 
+#include <atomic>
+
 namespace dvb::platform
 {
 	ThrottlingResult DisablePowerThrottling() noexcept
@@ -25,5 +27,22 @@ namespace dvb::platform
 			return false;
 		::GetWindowThreadProcessId(foreground, &pid);
 		return pid == ::GetCurrentProcessId();
+	}
+
+	namespace
+	{
+		std::atomic<DWORD> g_mainThread{ 0 };
+	}
+
+	void RecordMainThread() noexcept
+	{
+		g_mainThread = ::GetCurrentThreadId();
+	}
+
+	bool IsMainThreadActive() noexcept
+	{
+		GUITHREADINFO info{ .cbSize = sizeof(info) };
+		const DWORD   thread = g_mainThread;
+		return thread && ::GetGUIThreadInfo(thread, &info) && info.hwndActive;
 	}
 }

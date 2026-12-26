@@ -200,7 +200,7 @@ Failures come from real signals; the ceiling is only a safety net.
 |---|---|
 | `exited` | the owned game process exited (helper `gameExited`) |
 | `crashed` | a `"crash": true` log file was created or grew since the game was launched or reclaimed, including between calls |
-| `stalled` | `health.stalled` not resolved by `health.resumed` within `stallMs` while the game window is foreground; `detail` carries frame and pending tasks. A stall in the background is reported in progress, not failed |
+| `stalled` | `health.stalled` not resolved by `health.resumed` within `stallMs`; `detail` carries frame and pending tasks. While health reports `paused` (window inactive with `bAlwaysActive` off, so the engine skips its updates), a stall is reported in progress instead |
 | `modal` | a `MessageBoxMenu` opened during `canLoad`/`playerReady`; `detail.snapshot` holds its text and buttons (accept it with the `menu` tool, then wait again) |
 | `loadFailed` | the correlated load operation failed or was cancelled, or `postLoadGame {success:false}` followed the action cursor |
 | `operationFailed` | a correlated operation (such as `game save`) failed |
@@ -236,7 +236,7 @@ from before the wait.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `stallMs` | 120000 | foreground main-thread stall before a wait fails |
+| `stallMs` | 120000 | unpaused main-thread stall before a wait fails |
 | `ceilingMs` | 600000 | safety ceiling of every wait |
 | `stopCeilingMs` | 120000 | safety ceiling of each stop stage (game exit, shim exit, exit marker) |
 
@@ -328,7 +328,7 @@ Waits also rely on `GET /api/await/events?since=N&waitMs=M` (returns `{headSeq,
 oldestSeq, events}` at once when events after `N` exist, else holds up to
 `M` ms), `GET /api/await/frame?after=F&waitMs=M` (`{frame, advanced}`), the
 `lifecycle`, `menu`, `health.stalled`/`health.resumed`, and `scenario.*` event
-topics, and `foreground` in `inspect {kind:"health"}`. `runtime.json` is watched
+topics, and `paused` in `inspect {kind:"health"}`. `runtime.json` is watched
 with `fs.watch`; because it is written right after the listener thread starts, a
 refused first connection is retried briefly (about 1 s) per file change.
 

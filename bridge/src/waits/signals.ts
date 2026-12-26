@@ -249,9 +249,10 @@ export class WaitSignals {
       return;
     }
     if (generation !== this.stallGeneration) return;
-    if (isObject(health) && health.foreground === false) {
+    // A paused engine (inactive, bAlwaysActive off) stops its frames on purpose.
+    if (isObject(health) && health.paused === true) {
       this.options.progress?.(
-        `stalled ${String(Math.round(stalledMs / 1000))} s (background)`,
+        `stalled ${String(Math.round(stalledMs / 1000))} s (paused)`,
       );
       this.scheduleStallCheck(this.options.stallMs, stalledSince);
       return;
@@ -262,6 +263,7 @@ export class WaitSignals {
       pendingTasks: health.pendingTasks ?? null,
       lastTaskFrame: health.lastTaskFrame ?? null,
       foreground: health.foreground ?? null,
+      paused: health.paused ?? null,
     });
   }
 }

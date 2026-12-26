@@ -14,4 +14,10 @@ namespace dvb::platform
 	ThrottlingResult DisablePowerThrottling() noexcept;
 
 	bool IsForegroundOwnedByCurrentProcess() noexcept;
+
+	// Call once on the game's main thread, before IsMainThreadActive.
+	void RecordMainThread() noexcept;
+
+	// Any thread: the main thread's GetActiveWindow() is non-null.
+	bool IsMainThreadActive() noexcept;
 }

@@ -275,6 +275,7 @@ namespace dvb::fallout4
 						  { "lastTaskFrame", MainThread::LastCompletedFrame() },
 						  { "pendingTasks", MainThread::PendingTasks() },
 						  { "foreground", platform::IsForegroundOwnedByCurrentProcess() },
+						  { "paused", BackgroundRun::UpdatesPaused() },
 						  { "lastLifecycle", lifecycle.lastEvent.empty() ? json(nullptr) : json(lifecycle.lastEvent) },
 				};
 				out.update(Identity());
