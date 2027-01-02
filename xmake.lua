@@ -36,6 +36,8 @@ set_encodings("utf-8")
 set_targetdir(path.join(game_builddir, "$(plat)", "$(arch)", "$(mode)"))
 set_objectdir(path.join(game_builddir, ".objs", "$(target)", "$(plat)", "$(arch)", "$(mode)"))
 
+set_policy("build.ccache", true)
+set_policy("build.ccache.global_storage", true)
 set_policy("build.optimization.lto", true)
 set_policy("package.requires_lock", true)
 
